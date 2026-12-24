@@ -3,10 +3,12 @@ import SwiftUI
 
 struct PopoverView: View {
     let stats: NetStats
+    let updates: UpdateChecker
     @State private var showingSettings: Bool
 
-    init(stats: NetStats, showingSettings: Bool = false) {
+    init(stats: NetStats, updates: UpdateChecker, showingSettings: Bool = false) {
         self.stats = stats
+        self.updates = updates
         _showingSettings = State(initialValue: showingSettings)
     }
 
@@ -21,6 +23,12 @@ struct PopoverView: View {
                 Divider()
                 interfaceInfo
                 Divider()
+                if let version = updates.availableVersion {
+                    Link(destination: UpdateChecker.downloadPage) {
+                        Label("Download version \(version)", systemImage: "arrow.down.circle")
+                    }
+                    .font(.callout)
+                }
                 footer
             }
         }

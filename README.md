@@ -11,10 +11,13 @@ totals, and the active interface and local IP.
 
 ## Download
 
-Netdatabar is free. The first signed download is on its way and will appear on the
-[Releases](https://github.com/gtharp/Netdatabar/releases) page. Until then, build it from source as below.
+Netdatabar is free. Get the latest DMG from the
+[Releases](https://github.com/gtharp/Netdatabar/releases/latest) page, open it, and drag
+Netdatabar to Applications. It is signed and notarized by Apple. You need an Apple Silicon Mac
+with macOS 27 or later.
 
-It makes no internet requests and collects no data: it only reads the byte counters macOS already keeps.
+It collects no data: it only reads the byte counters macOS already keeps. Its only internet request is a
+weekly check with GitHub for a new version, which you can turn off in settings.
 
 ## Requirements to build
 
@@ -71,6 +74,8 @@ Developer ID Application certificate and saved notary credentials (see the top o
 - **Interface:** *Auto* follows the primary physical interface (Wi-Fi, Ethernet, …) as reported by
   `NWPathMonitor`, and ignores loopback, VPN/tunnel (`utun`, `ipsec`, `wg`, …), AirDrop (`awdl`, `llw`)
   and bridge interfaces. You can still pick any interface explicitly, virtual ones included.
+- **Updates:** once a week, Netdatabar checks GitHub for a newer release. If there is one, you get a
+  notification that opens the download page, and a link in the popover. Nothing installs by itself.
 - **Today** resets at local midnight and persists across relaunches. It counts traffic Netdatabar measured
   while it was running. **Session** counts since launch.
 
@@ -81,6 +86,7 @@ Developer ID Application certificate and saved notary credentials (see the top o
 | `InterfaceCounters.swift` | Reads 64-bit `if_data64` byte counters via `sysctl(NET_RT_IFLIST2)` (`if_msghdr2`). `getifaddrs`' 32-bit counters wrap at 4 GB, so they aren't used. |
 | `NetworkMonitor.swift` | `NWPathMonitor` (as an `AsyncSequence`) → primary physical interface; local IP and friendly names on demand. |
 | `NetStats.swift` | `@Observable` model. One `ContinuousClock` loop with tolerance; rate = Δbytes / real elapsed time. Drops negative deltas (counter reset) and jumps above 100 Gbit/s; resets the baseline when the interface changes, so there are no spikes. Keeps today's totals in UserDefaults. |
+| `UpdateChecker.swift` | Weekly check of the GitHub releases API; notification and popover link when a newer version exists. |
 | `MenuBarLabel.swift` | Draws the stacked label as a template image with a fixed width. |
 | `PopoverView.swift`, `SettingsView.swift` | SwiftUI popover, Swift Charts graph, settings. |
 | `NetdatabarApp.swift` | `NSStatusItem` + `NSPopover` glue. |
@@ -100,7 +106,7 @@ A template image needs only two string draws, and the system tints it for light 
 
 ### Efficiency
 
-- One timer with 10% tolerance. No idle wakeups beyond it.
+- One sampling timer with 10% tolerance, plus a wakeup every six hours to see if the weekly update check is due.
 - The label image is redrawn only when its text changes.
 - The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden.
 - Ticking stops while the displays sleep. Kernel counters keep running, so totals stay correct.

@@ -17,6 +17,7 @@ struct NetdatabarApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let settings = AppSettings()
     private lazy var stats = NetStats(settings: settings, monitor: NetworkMonitor())
+    private lazy var updates = UpdateChecker(settings: settings)
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
 
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.delegate = self
 
         stats.start()
+        updates.start()
         observeLabel()
 
         #if DEBUG
@@ -73,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let button = statusItem?.button else { return }
         stats.refreshDetails()
         // Built on open and released on close, so nothing renders while hidden.
-        let host = NSHostingController(rootView: PopoverView(stats: stats, showingSettings: settings))
+        let host = NSHostingController(rootView: PopoverView(stats: stats, updates: updates, showingSettings: settings))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)

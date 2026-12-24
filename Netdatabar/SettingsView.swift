@@ -39,6 +39,7 @@ struct SettingsView: View {
                     get: { loginStatus == .enabled || loginStatus == .requiresApproval },
                     set: setLaunchAtLogin
                 ))
+                Toggle("Check for updates weekly", isOn: $settings.checkForUpdates)
             }
             .formStyle(.columns)
 

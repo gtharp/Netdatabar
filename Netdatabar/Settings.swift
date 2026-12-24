@@ -14,6 +14,8 @@ final class AppSettings {
     /// Graph window in seconds: 60 or 300.
     var chartSpan: Int { didSet { defaults.set(chartSpan, forKey: "chartSpan") } }
 
+    var checkForUpdates: Bool { didSet { defaults.set(checkForUpdates, forKey: "checkForUpdates") } }
+
     @ObservationIgnored private let defaults = UserDefaults.standard
 
     init() {
@@ -22,6 +24,7 @@ final class AppSettings {
         interval = Self.intervals.contains(saved) ? saved : 1
         interfaceName = defaults.string(forKey: "interface") ?? ""
         chartSpan = defaults.integer(forKey: "chartSpan") == 300 ? 300 : 60
+        checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true
     }
 }
 
