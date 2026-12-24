@@ -1,0 +1,152 @@
+import Charts
+import SwiftUI
+
+struct PopoverView: View {
+    let stats: NetStats
+    @State private var showingSettings: Bool
+
+    init(stats: NetStats, showingSettings: Bool = false) {
+        self.stats = stats
+        _showingSettings = State(initialValue: showingSettings)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if showingSettings {
+                SettingsView(stats: stats, settings: stats.settings) { showingSettings = false }
+            } else {
+                header
+                RateChart(stats: stats)
+                totals
+                Divider()
+                interfaceInfo
+                Divider()
+                footer
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+    }
+
+    private var unit: RateUnit { stats.settings.unit }
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            rate("Download", "arrow.down", stats.down, .blue)
+            rate("Upload", "arrow.up", stats.up, .orange)
+        }
+    }
+
+    private func rate(_ title: String, _ symbol: String, _ value: Double, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: symbol)
+                .font(.caption)
+                .foregroundStyle(color)
+            Text(Format.rate(value, unit: unit))
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .contentTransition(.identity)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var totals: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+            GridRow {
+                Text("Totals").foregroundStyle(.secondary)
+                Image(systemName: "arrow.down").foregroundStyle(.blue)
+                Image(systemName: "arrow.up").foregroundStyle(.orange)
+            }
+            .font(.caption)
+            GridRow {
+                Text("Session")
+                Text(Format.total(stats.sessionDown))
+                Text(Format.total(stats.sessionUp))
+            }
+            GridRow {
+                Text("Today")
+                Text(Format.total(stats.todayDown))
+                Text(Format.total(stats.todayUp))
+            }
+        }
+        .font(.callout.monospacedDigit())
+    }
+
+    private var interfaceInfo: some View {
+        HStack {
+            Image(systemName: stats.monitor.isConnected ? "network" : "network.slash")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                if let name = stats.interfaceName {
+                    Text([stats.interfaceTitle, name].compactMap(\.self).joined(separator: " · "))
+                    Text(stats.localIP ?? "No IP address")
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } else {
+                    Text("No network")
+                }
+            }
+            .font(.callout)
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button("Settings…", systemImage: "gearshape") { showingSettings = true }
+            Spacer()
+            Button("Quit", systemImage: "power") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        }
+        .buttonStyle(.borderless)
+        .labelStyle(.titleAndIcon)
+        .font(.callout)
+    }
+}
+
+/// Download/upload over the last 60 s or 5 min.
+private struct RateChart: View {
+    let stats: NetStats
+
+    var body: some View {
+        @Bindable var settings = stats.settings
+        let span = TimeInterval(settings.chartSpan)
+        let now = stats.history.last?.time ?? .now
+        let points = stats.history.filter { now.timeIntervalSince($0.time) <= span }
+        let unit = settings.unit
+
+        VStack(alignment: .trailing, spacing: 6) {
+            Picker("Window", selection: $settings.chartSpan) {
+                Text("1 min").tag(60)
+                Text("5 min").tag(300)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+
+            Chart(points) { sample in
+                AreaMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
+                         series: .value("Direction", "Download"))
+                    .foregroundStyle(.blue.opacity(0.18))
+                LineMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
+                         series: .value("Direction", "Download"))
+                    .foregroundStyle(.blue)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+                LineMark(x: .value("Time", sample.time), y: .value("Rate", sample.up),
+                         series: .value("Direction", "Upload"))
+                    .foregroundStyle(.orange)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+            }
+            .chartXScale(domain: now.addingTimeInterval(-span)...now)
+            .chartXAxis(.hidden)
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) { Text(Format.rate(v, unit: unit)) }
+                    }
+                }
+            }
+            .frame(height: 110)
+            .transaction { $0.animation = nil }
+        }
+    }
+}

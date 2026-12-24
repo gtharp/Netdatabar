@@ -1,0 +1,47 @@
+name: Netdatabar
+options:
+  bundleIdPrefix: io.github.gtharp
+  deploymentTarget:
+    macOS: "27.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    MACOSX_DEPLOYMENT_TARGET: "27.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+targets:
+  Netdatabar:
+    type: application
+    platform: macOS
+    sources:
+      - path: Netdatabar
+        excludes: [AppIcon.icon]
+      - path: Netdatabar/AppIcon.icon
+        type: file
+        buildPhase: resources
+    info:
+      path: Netdatabar/Info.plist
+      properties:
+        CFBundleDisplayName: Netdatabar
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "© 2026 George Tharp. MIT License."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.gtharp.netdatabar
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Release:
+          # Drops get-task-allow, which Apple's notary service rejects.
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO

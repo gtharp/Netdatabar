@@ -1,2 +1,119 @@
 # Netdatabar
-Internet data visual bar for Mac menu bar
+
+A minimal macOS menu bar network monitor: live ↑ upload / ↓ download in a stacked,
+fixed-width label, with a popover showing a 1- or 5-minute graph, session and today
+totals, and the active interface and local IP.
+
+- 100% Swift 6 (strict concurrency), SwiftUI popover and settings, Swift Charts
+- Apple Silicon only (arm64), macOS 27+
+- No private APIs, no third-party dependencies
+- Agent app (no Dock icon); launch at login through `SMAppService`
+
+## Download
+
+Netdatabar is free. The first signed download is on its way and will appear on the
+[Releases](https://github.com/gtharp/Netdatabar/releases) page. Until then, build it from source as below.
+
+It makes no internet requests and collects no data: it only reads the byte counters macOS already keeps.
+
+## Requirements to build
+
+- Xcode 27 or later
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
+
+## Build and run
+
+The Xcode project is generated from `project.yml`, so don't edit `Netdatabar.xcodeproj` by hand.
+
+```bash
+xcodegen generate
+```
+
+```bash
+xcodebuild -project Netdatabar.xcodeproj -scheme Netdatabar -configuration Release -derivedDataPath build build
+```
+
+```bash
+open build/Build/Products/Release/Netdatabar.app
+```
+
+You can also run `xcodegen generate`, open `Netdatabar.xcodeproj` in Xcode, and press ⌘R.
+
+After changing `project.yml`, or adding or removing source files, run `xcodegen generate` again.
+
+## Install into /Applications
+
+```bash
+pkill -x Netdatabar; ditto build/Build/Products/Release/Netdatabar.app /Applications/Netdatabar.app
+```
+
+```bash
+open /Applications/Netdatabar.app
+```
+
+Turn on **Launch at login** in Netdatabar's settings *after* installing to /Applications,
+so that the login item points at the installed copy. If macOS asks for approval, use the
+**Approve in System Settings…** link (System Settings › General › Login Items).
+
+Local builds are ad-hoc signed. A copy you build yourself isn't quarantined,
+so Gatekeeper doesn't block it.
+
+## Make a release
+
+`scripts/release.sh` builds, signs, notarizes and packages a DMG into `dist/`. It needs a
+Developer ID Application certificate and saved notary credentials (see the top of the script).
+
+## Using it
+
+- **Click** the menu bar item for the popover. **Settings…** flips the popover to settings; **Quit** (⌘Q) exits.
+- **Units:** auto-scaling bytes (KB/s, MB/s) or bits (Kb/s, Mb/s). Totals are always in bytes.
+- **Refresh:** 0.5, 1 (default), 2 or 5 seconds.
+- **Interface:** *Auto* follows the primary physical interface (Wi-Fi, Ethernet, …) as reported by
+  `NWPathMonitor`, and ignores loopback, VPN/tunnel (`utun`, `ipsec`, `wg`, …), AirDrop (`awdl`, `llw`)
+  and bridge interfaces. You can still pick any interface explicitly, virtual ones included.
+- **Today** resets at local midnight and persists across relaunches. It counts traffic Netdatabar measured
+  while it was running. **Session** counts since launch.
+
+## How it works
+
+| File | Role |
+|---|---|
+| `InterfaceCounters.swift` | Reads 64-bit `if_data64` byte counters via `sysctl(NET_RT_IFLIST2)` (`if_msghdr2`). `getifaddrs`' 32-bit counters wrap at 4 GB, so they aren't used. |
+| `NetworkMonitor.swift` | `NWPathMonitor` (as an `AsyncSequence`) → primary physical interface; local IP and friendly names on demand. |
+| `NetStats.swift` | `@Observable` model. One `ContinuousClock` loop with tolerance; rate = Δbytes / real elapsed time. Drops negative deltas (counter reset) and jumps above 100 Gbit/s; resets the baseline when the interface changes, so there are no spikes. Keeps today's totals in UserDefaults. |
+| `MenuBarLabel.swift` | Draws the stacked label as a template image with a fixed width. |
+| `PopoverView.swift`, `SettingsView.swift` | SwiftUI popover, Swift Charts graph, settings. |
+| `NetdatabarApp.swift` | `NSStatusItem` + `NSPopover` glue. |
+| `AppIcon.icon` | Icon Composer bundle: two original SVG arrow layers on an automatic blue gradient. macOS adds Liquid Glass and the dark and tinted variants. Open it in Icon Composer (Xcode › Open Developer Tool) to adjust it. |
+
+### Why NSStatusItem instead of MenuBarExtra
+
+`MenuBarExtra` turns its label into a single line of status-button text. A two-row ↑/↓ label
+isn't possible there without rendering images through SwiftUI on every tick. Netdatabar uses an
+`NSStatusItem` for the label and hosts SwiftUI in an `NSPopover`.
+
+### Why the label is an image and not a hosted SwiftUI view
+
+AppKit re-snapshots a status item once per menu bar (once per display). With a hosted SwiftUI view,
+each snapshot ran a full SwiftUI layout and render, measured at about 4% CPU at 1 Hz on two displays.
+A template image needs only two string draws, and the system tints it for light and dark menu bars.
+
+### Efficiency
+
+- One timer with 10% tolerance. No idle wakeups beyond it.
+- The label image is redrawn only when its text changes.
+- The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden.
+- Ticking stops while the displays sleep. Kernel counters keep running, so totals stay correct.
+- Measured (Release, M2 Pro, two 5K displays, popover closed): about 1.7% of one core at a 1 s refresh
+  and 0.4% at 5 s, with 0 idle wakeups and about 20 MB of memory. Nearly all of that is AppKit compositing
+  the status item; Netdatabar's own sampling code doesn't register in `sample`.
+
+## Credits
+
+Approach informed by the Network module of [Stats](https://github.com/exelban/stats) (MIT, © Serhiy
+Mytrovtsiy): `NET_RT_IFLIST2` counters, delta ceilings, the virtual-interface list and the fixed-width
+two-row label. No code is copied.
+
+## License
+
+[MIT](LICENSE)
