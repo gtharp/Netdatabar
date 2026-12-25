@@ -9,6 +9,13 @@ totals, and the active interface and local IP.
 - No private APIs, no third-party dependencies
 - Agent app (no Dock icon); launch at login through `SMAppService`
 
+In the menu bar: <img src="docs/menubar.png" width="62" alt="Stacked upload and download speeds in the menu bar">
+
+<p>
+  <img src="docs/popover.png" width="372" alt="Popover with current speeds, a one-minute graph, session and today totals, and the active interface">
+  <img src="docs/settings.png" width="372" alt="Settings for units, refresh rate, interface, launch at login and weekly update checks">
+</p>
+
 ## Download
 
 Netdatabar is free. Get the latest DMG from the
