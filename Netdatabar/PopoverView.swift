@@ -15,7 +15,7 @@ struct PopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if showingSettings {
-                SettingsView(stats: stats, settings: stats.settings) { showingSettings = false }
+                SettingsView(stats: stats, updates: updates, settings: stats.settings) { showingSettings = false }
             } else {
                 header
                 RateChart(stats: stats)

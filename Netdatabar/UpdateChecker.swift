@@ -13,10 +13,14 @@ final class UpdateChecker: NSObject, UNUserNotificationCenterDelegate {
     /// The newer version on offer, or nil when up to date.
     private(set) var availableVersion: String?
 
+    enum ManualCheck { case idle, checking, done, failed }
+    /// Progress of a check started from settings.
+    private(set) var manualCheck = ManualCheck.idle
+
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private let currentVersion =
+    @ObservationIgnored let currentVersion =
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
 
     init(settings: AppSettings) {
@@ -47,12 +51,30 @@ final class UpdateChecker: NSObject, UNUserNotificationCenterDelegate {
             // A negative age means the clock was set back: check again.
             guard age < 0 || age >= Self.week else { return }
         }
-        // On failure the date isn't saved, so the next wake tries again.
-        guard let latest = await Self.fetchLatestVersion() else { return }
+        guard await check() else { return }
+        if let availableVersion { await notify(version: availableVersion) }
+    }
+
+    /// Checks right away, even when weekly checks are off. Settings shows the
+    /// result, so no notification is posted.
+    func checkNow() async {
+        guard manualCheck != .checking else { return }
+        manualCheck = .checking
+        manualCheck = await check() ? .done : .failed
+    }
+
+    func clearManualCheck() {
+        if manualCheck != .checking { manualCheck = .idle }
+    }
+
+    /// Returns false if GitHub couldn't be reached. The date isn't saved then,
+    /// so the next wake tries again.
+    private func check() async -> Bool {
+        guard let latest = await Self.fetchLatestVersion() else { return false }
         defaults.set(Date.now, forKey: "lastUpdateCheck")
         defaults.set(latest, forKey: "latestVersion")
         availableVersion = Self.isNewer(latest, than: currentVersion) ? latest : nil
-        if let availableVersion { await notify(version: availableVersion) }
+        return true
     }
 
     private struct Release: Decodable { let tag_name: String }

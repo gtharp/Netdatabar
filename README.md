@@ -83,6 +83,7 @@ Developer ID Application certificate and saved notary credentials (see the top o
   and bridge interfaces. You can still pick any interface explicitly, virtual ones included.
 - **Updates:** once a week, Netdatabar checks GitHub for a newer release. If there is one, you get a
   notification that opens the download page, and a link in the popover. Nothing installs by itself.
+  Settings shows your version and has a **Check Now** button.
 - **Today** resets at local midnight and persists across relaunches. It counts traffic Netdatabar measured
   while it was running. **Session** counts since launch.
 

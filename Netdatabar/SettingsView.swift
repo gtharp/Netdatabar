@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     let stats: NetStats
+    let updates: UpdateChecker
     @Bindable var settings: AppSettings
     var done: () -> Void
 
@@ -52,14 +53,39 @@ struct SettingsView: View {
                 Text(loginError).font(.caption).foregroundStyle(.red)
             }
 
+            Divider()
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Version \(updates.currentVersion)")
+                    updateStatus.font(.caption)
+                }
+                Spacer()
+                Button("Check Now") { Task { await updates.checkNow() } }
+                    .disabled(updates.manualCheck == .checking)
+            }
+
             HStack {
                 Spacer()
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             }
         }
         .onAppear(perform: loadInterfaces)
+        .onAppear { updates.clearManualCheck() }
         .onChange(of: settings.interval) { stats.restartTimer() }
         .onChange(of: settings.unit) { stats.updateLabel() }
+    }
+
+    @ViewBuilder private var updateStatus: some View {
+        switch updates.manualCheck {
+        case .checking: Text("Checking for updates…").foregroundStyle(.secondary)
+        case .failed: Text("Couldn’t check for updates").foregroundStyle(.secondary)
+        case .idle, .done:
+            if let version = updates.availableVersion {
+                Link("Download version \(version)", destination: UpdateChecker.downloadPage)
+            } else if updates.manualCheck == .done {
+                Text("Up to date").foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func title(for iface: InterfaceInfo) -> String {
