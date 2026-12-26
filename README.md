@@ -16,6 +16,13 @@ In the menu bar: <img src="docs/menubar.png" width="62" alt="Stacked upload and 
   <img src="docs/settings.png" width="372" alt="Settings for units, refresh rate, interface, launch at login and weekly update checks">
 </p>
 
+Prefer a hacker look? Switch to the [Terminal theme](#the-terminal-theme-line-by-line) in settings:
+
+<p>
+  <img src="docs/terminal.png" width="326" alt="Terminal theme live view: green and amber monospaced text on black, with speeds, graph and byte counters">
+  <img src="docs/terminal-insights.png" width="326" alt="Terminal theme insights: usage by day and by hour, totals and patterns">
+</p>
+
 ## Download
 
 Netdatabar is free. Get the latest DMG from the
