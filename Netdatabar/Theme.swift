@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Popover look. The menu bar label always follows the system, so it stays readable.
+/// Look of the popover and the menu bar label.
 enum Theme: String, CaseIterable, Identifiable, Sendable {
     case standard, terminal
     var id: Self { self }

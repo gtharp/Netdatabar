@@ -27,8 +27,8 @@ targets:
       path: Netdatabar/Info.plist
       properties:
         CFBundleDisplayName: Netdatabar
-        CFBundleShortVersionString: "1.4"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.5"
+        CFBundleVersion: "6"
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: "© 2026 George Tharp. MIT License."

@@ -25,7 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.length = MenuBarLabel.size.width + 8
         if let button = item.button {
             button.imagePosition = .imageOnly
             button.target = self
@@ -53,12 +52,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         #endif
     }
 
-    /// Redraws the label image only when its text changes.
+    /// Redraws the label image only when its text or the theme changes.
     private func observeLabel() {
-        let stats = stats
+        let stats = stats, settings = settings
         Task { [weak self] in
-            for await (up, down) in Observations({ (stats.upText, stats.downText) }) {
-                self?.statusItem?.button?.image = MenuBarLabel.image(up: up, down: down)
+            for await (up, down, theme) in Observations({ (stats.upText, stats.downText, settings.theme) }) {
+                guard let item = self?.statusItem else { return }
+                let length = MenuBarLabel.size(theme).width + 8
+                if item.length != length { item.length = length }
+                item.button?.image = MenuBarLabel.image(up: up, down: down, theme: theme)
             }
         }
     }

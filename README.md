@@ -80,7 +80,7 @@ Developer ID Application certificate and saved notary credentials (see the top o
 - **Units:** auto-scaling bytes (KB/s, MB/s) or bits (Kb/s, Mb/s). Totals are always in bytes.
 - **Theme:** *Standard* follows the system. *Terminal* lays the live view and Insights out like
   shell output: green (download) and amber (upload) on near-black, monospaced, with faint scanlines.
-  The menu bar label looks the same in both.
+  It also turns the menu bar label amber and green. See [The Terminal theme, line by line](#the-terminal-theme-line-by-line).
 - **Refresh:** 0.5, 1 (default), 2 or 5 seconds.
 - **Interface:** *Auto* follows the primary physical interface (Wi-Fi, Ethernet, …) as reported by
   `NWPathMonitor`, and ignores loopback, VPN/tunnel (`utun`, `ipsec`, `wg`, …), AirDrop (`awdl`, `llw`)
@@ -95,6 +95,71 @@ Developer ID Application certificate and saved notary credentials (see the top o
 - **Today** resets at local midnight and persists across relaunches. It counts traffic Netdatabar measured
   while it was running. **Session** counts since launch.
 
+## The Terminal theme, line by line
+
+Turn it on in **Settings… › Theme › Terminal**. It shows the same measurements as Standard, plus a few
+extra details. Every value is real. The `netdatabar …` command lines are decoration that reflects
+your current settings; there is no command-line tool.
+
+In the menu bar: <img src="docs/terminal-menubar.png" width="78" alt="Amber upload and green download speeds in a monospaced font in the menu bar">
+
+<p>
+  <img src="docs/terminal.png" width="326" alt="Terminal theme live view: speeds, graph, byte counters and interface details">
+  <img src="docs/terminal-insights.png" width="326" alt="Terminal theme insights: a bar per day, totals and patterns">
+</p>
+
+**Colors and terms**
+
+| You see | It means |
+|---|---|
+| Green, `↓`, `RX` | Download: data your Mac *received*. |
+| Amber, `↑`, `TX` | Upload: data your Mac *transmitted*. |
+| Muted green | Labels and secondary details. |
+| `[ ]` around a choice | The option that is selected now. Click another one to switch. |
+| `KB/s`, `MB/s` | Kilobytes and megabytes per second (1 MB = 1,000 KB). With **Units** set to bits: `Kb/s`, `Mb/s`. |
+
+In the menu bar, upload is the top row (amber) and download the bottom row (green). Every character has the
+same width. On a light menu bar both colors switch to darker shades so they stay readable.
+
+**Live view (`MONITOR`)**
+
+| You see | It means |
+|---|---|
+| `NETDATABAR 1.4 / MONITOR` | The app's version and the page you are on. |
+| `PID 1842` | Process ID: the number macOS gave the running app, as in Activity Monitor. It changes at each launch. |
+| `ONLINE` / `OFFLINE` | Whether macOS reports a usable network connection. |
+| `netdatabar watch -i en0 -n 1s` | `-i` is the interface being measured, `-n` how often it is measured (the **Refresh** setting). |
+| `link=Wi-Fi` | The friendly name of that interface. |
+| `session=00:12:30` | Hours, minutes and seconds since Netdatabar was launched. |
+| `↓ RX` / `↑ TX`, large | Download and upload speed right now, averaged over the last refresh. |
+| `window [60s] 300s` | How much time the graph covers: the last 60 seconds (1 minute) or 300 seconds (5 minutes). |
+| `peak.rx=2.2 MB/s` | The fastest download speed inside that window. It drops once the peak scrolls off the graph. |
+| Graph | Speed over time, newest at the right. The scale on the right adjusts itself to the traffic. |
+| `SESSION` | Total downloaded and uploaded since launch. |
+| `TODAY` | Total since local midnight, kept across relaunches. Counts only while Netdatabar runs. |
+| `en0 :: inet 192.168.1.20` | The interface's system name and your Mac's address on the local network, not your public address. `inet` is IPv4, `inet6` is IPv6. You can select and copy the address. |
+| `rx.bytes=` `tx.bytes=` | The `SESSION` totals as exact byte counts, not rounded. |
+| `ifindex=14` | The number macOS uses internally for the interface. |
+| `samples=60` | How many measurements are in the graph window. At a 1 s refresh, a full 60 s window has about 60. |
+| `! update … available` | A newer version exists. Click it to open the download page. |
+| `insights` `settings` `quit` | Click to open that page, or to quit (also ⌘Q). |
+
+**Insights (`HISTORY`)**
+
+| You see | It means |
+|---|---|
+| `LOCAL` | The history is stored only on this Mac. |
+| `netdatabar history --days 7` | The number of days shown. |
+| `BYTES BY DAY`, `days [7] 30` | One bar per day for the last 7 or 30 days, today included. Green is download, with amber upload stacked on top. |
+| `rx.total` / `tx.total` | Everything downloaded and uploaded in those days. |
+| `typical fri` | Your average total (download plus upload) on earlier days with today's weekday. Appears once there are two. |
+| `week vs prior` | Average daily total over the last 7 finished days, compared with the 7 before: `-8%` means 8% less. Needs at least 5 recorded days in each week. |
+| `max / dec 22` | The busiest day in the whole 30-day history, and its total. |
+| `tx/rx ratio` | Uploaded divided by downloaded for the days shown. `0.1` means 1 byte sent for every 10 received; above `1` you uploaded more than you downloaded. |
+| `active days` | Days shown with any recorded traffic, such as `5/7`. |
+| `# …` | Notes: when more patterns will appear, and how long history is kept. |
+| `back` | Return to the live view (or press Return). |
+
 ## How it works
 
 | File | Role |
@@ -104,7 +169,7 @@ Developer ID Application certificate and saved notary credentials (see the top o
 | `NetStats.swift` | `@Observable` model. One `ContinuousClock` loop with tolerance; rate = Δbytes / real elapsed time. Drops negative deltas (counter reset) and jumps above 100 Gbit/s; resets the baseline when the interface changes, so there are no spikes. Keeps today's totals in UserDefaults. |
 | `UsageHistory.swift` | Finished days' totals (UserDefaults, 30 days at most) and the insights computed from them. |
 | `UpdateChecker.swift` | Weekly check of the GitHub releases API; notification and popover link when a newer version exists. |
-| `MenuBarLabel.swift` | Draws the stacked label as a template image with a fixed width. |
+| `MenuBarLabel.swift` | Draws the stacked label as a fixed-width image: a template image under Standard, colored under Terminal. |
 | `PopoverView.swift`, `InsightsView.swift`, `SettingsView.swift` | SwiftUI popover, Swift Charts graphs, insights, settings. |
 | `TerminalViews.swift` | The Terminal theme's layouts for the live view and insights. |
 | `Theme.swift` | Standard and Terminal colors, and the Terminal background. |
@@ -121,12 +186,13 @@ isn't possible there without rendering images through SwiftUI on every tick. Net
 
 AppKit re-snapshots a status item once per menu bar (once per display). With a hosted SwiftUI view,
 each snapshot ran a full SwiftUI layout and render, measured at about 4% CPU at 1 Hz on two displays.
-A template image needs only two string draws, and the system tints it for light and dark menu bars.
+An image needs only a few string draws. Under Standard it is a template image, which the system tints for
+light and dark menu bars; under Terminal it is colored, with darker shades for light menu bars.
 
 ### Efficiency
 
 - One sampling timer with 10% tolerance, plus a wakeup every six hours to see if the weekly update check is due.
-- The label image is redrawn only when its text changes.
+- The label image is redrawn only when its text or the theme changes.
 - The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden.
 - Ticking stops while the displays sleep, except for one sample at midnight. Kernel counters keep running, so totals stay correct.
 - Nearly all of the cost is AppKit compositing the status item; Netdatabar's own sampling code doesn't
