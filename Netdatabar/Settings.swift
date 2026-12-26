@@ -8,6 +8,7 @@ final class AppSettings {
     static let intervals: [Double] = [0.5, 1, 2, 5]
 
     var unit: RateUnit { didSet { defaults.set(unit.rawValue, forKey: "unit") } }
+    var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
     var interval: Double { didSet { defaults.set(interval, forKey: "interval") } }
     /// BSD interface name, or "" for Auto (primary physical interface).
     var interfaceName: String { didSet { defaults.set(interfaceName, forKey: "interface") } }
@@ -20,6 +21,7 @@ final class AppSettings {
 
     init() {
         unit = RateUnit(rawValue: defaults.string(forKey: "unit") ?? "") ?? .bytes
+        theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .standard
         let saved = defaults.double(forKey: "interval")
         interval = Self.intervals.contains(saved) ? saved : 1
         interfaceName = defaults.string(forKey: "interface") ?? ""

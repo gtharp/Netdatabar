@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var interfaces: [InterfaceInfo] = []
     @State private var names: [String: String] = [:]
 
+    private var theme: Theme { settings.theme }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Settings").font(.headline)
@@ -19,6 +21,9 @@ struct SettingsView: View {
             Form {
                 Picker("Units", selection: $settings.unit) {
                     ForEach(RateUnit.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Theme", selection: $settings.theme) {
+                    ForEach(Theme.allCases) { Text($0.title).tag($0) }
                 }
                 Picker("Refresh", selection: $settings.interval) {
                     ForEach(AppSettings.intervals, id: \.self) { s in
@@ -36,11 +41,11 @@ struct SettingsView: View {
                         Text("\(settings.interfaceName) (unavailable)").tag(settings.interfaceName)
                     }
                 }
-                Toggle("Launch at login", isOn: Binding(
+                checkbox("Launch at login", isOn: Binding(
                     get: { loginStatus == .enabled || loginStatus == .requiresApproval },
                     set: setLaunchAtLogin
                 ))
-                Toggle("Check for updates weekly", isOn: $settings.checkForUpdates)
+                checkbox("Weekly update check", isOn: $settings.checkForUpdates)
             }
             .formStyle(.columns)
 
@@ -75,15 +80,25 @@ struct SettingsView: View {
         .onChange(of: settings.unit) { stats.updateLabel() }
     }
 
+    /// Under Terminal, an empty box would take the green text color as its fill and look checked.
+    @ViewBuilder private func checkbox(_ title: String, isOn: Binding<Bool>) -> some View {
+        if theme == .terminal {
+            Toggle(isOn: isOn) { Text(title).foregroundStyle(theme.down) }
+                .foregroundStyle(Color(white: 0.25))
+        } else {
+            Toggle(title, isOn: isOn)
+        }
+    }
+
     @ViewBuilder private var updateStatus: some View {
         switch updates.manualCheck {
-        case .checking: Text("Checking for updates…").foregroundStyle(.secondary)
-        case .failed: Text("Couldn’t check for updates").foregroundStyle(.secondary)
+        case .checking: Text("Checking for updates…").foregroundStyle(theme.secondary)
+        case .failed: Text("Couldn’t check for updates").foregroundStyle(theme.secondary)
         case .idle, .done:
             if let version = updates.availableVersion {
                 Link("Download version \(version)", destination: UpdateChecker.downloadPage)
             } else if updates.manualCheck == .done {
-                Text("Up to date").foregroundStyle(.secondary)
+                Text("Up to date").foregroundStyle(theme.secondary)
             }
         }
     }

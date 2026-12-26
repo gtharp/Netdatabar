@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private lazy var updates = UpdateChecker(settings: settings)
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
+    private var clickMonitor: Any?
+    private var closedAt: TimeInterval = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -28,11 +30,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.imagePosition = .imageOnly
             button.target = self
             button.action = #selector(togglePopover)
+            button.sendAction(on: .leftMouseDown)
         }
         statusItem = item
 
         popover.behavior = .transient
         popover.animates = false
+        popover.hasFullSizeContent = true // lets the Terminal background fill the arrow
         popover.delegate = self
 
         stats.start()
@@ -66,7 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func togglePopover() {
         if popover.isShown {
             popover.performClose(nil)
-        } else {
+        } else if ProcessInfo.processInfo.systemUptime - closedAt > 0.3 {
+            // Otherwise this same click just closed the popover: don't reopen it.
             showPopover()
         }
     }
@@ -78,12 +83,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let host = NSHostingController(rootView: PopoverView(stats: stats, updates: updates, page: page))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
+        followTheme()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         NSApp.activate()
+        closeOnOutsideClick()
+    }
+
+    /// Terminal is always dark, so AppKit's controls and the popover frame must be too.
+    private func followTheme() {
+        withObservationTracking {
+            popover.appearance = settings.theme == .terminal ? NSAppearance(named: .darkAqua) : nil
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                if self?.popover.isShown == true { self?.followTheme() }
+            }
+        }
+    }
+
+    /// `.transient` alone can leave the popover open on an outside click after a settings
+    /// menu was used. Sees only clicks in other apps, and only while the popover is open.
+    private func closeOnOutsideClick() {
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.popover.close() }
+        }
     }
 
     func popoverDidClose(_ notification: Notification) {
         popover.contentViewController = nil
+        closedAt = ProcessInfo.processInfo.systemUptime
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
     }
 }

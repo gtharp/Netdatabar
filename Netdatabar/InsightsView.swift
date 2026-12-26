@@ -7,6 +7,8 @@ struct InsightsView: View {
     var done: () -> Void
     @AppStorage("insightsSpan") private var span = 7
 
+    private var theme: Theme { stats.settings.theme }
+
     var body: some View {
         let insights = stats.insights
         let shown = insights.last(span)
@@ -27,8 +29,8 @@ struct InsightsView: View {
             chart(shown)
 
             HStack(spacing: 0) {
-                total("Downloaded", "arrow.down", shown.reduce(0) { $0 + $1.down }, .blue)
-                total("Uploaded", "arrow.up", shown.reduce(0) { $0 + $1.up }, .orange)
+                total("Downloaded", "arrow.down", shown.reduce(0) { $0 + $1.down }, theme.down)
+                total("Uploaded", "arrow.up", shown.reduce(0) { $0 + $1.up }, theme.up)
             }
 
             Divider()
@@ -36,7 +38,7 @@ struct InsightsView: View {
 
             Text("Kept only on this Mac. Days older than 30 days are deleted.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack {
@@ -54,19 +56,21 @@ struct InsightsView: View {
 
         return Chart(days) { day in
             BarMark(x: .value("Day", day.date, unit: .day), y: .value("Downloaded", Double(day.down)))
-                .foregroundStyle(.blue)
+                .foregroundStyle(theme.down)
             BarMark(x: .value("Day", day.date, unit: .day), y: .value("Uploaded", Double(day.up)))
-                .foregroundStyle(.orange)
+                .foregroundStyle(theme.up)
         }
         .chartXScale(domain: start...end)
         .chartXAxis {
             if span == 7 {
                 AxisMarks(values: .stride(by: .day)) { _ in
                     AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
+                        .foregroundStyle(theme.secondary)
                 }
             } else {
                 AxisMarks(values: .stride(by: .day, count: 7)) { _ in
                     AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        .foregroundStyle(theme.secondary)
                 }
             }
         }
@@ -76,6 +80,7 @@ struct InsightsView: View {
                 AxisValueLabel {
                     if let v = value.as(Double.self) { Text(v > 0 ? Format.total(UInt64(v)) : "0") }
                 }
+                .foregroundStyle(theme.secondary)
             }
         }
         .frame(height: 110)
@@ -108,7 +113,7 @@ struct InsightsView: View {
             if insights.typicalForWeekday == nil || insights.weeklyChange == nil {
                 Text("More patterns appear after about two weeks.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -117,7 +122,7 @@ struct InsightsView: View {
 
     private func row(_ title: String, _ value: String) -> some View {
         HStack {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(theme.secondary)
             Spacer(minLength: 6)
             Text(value)
         }

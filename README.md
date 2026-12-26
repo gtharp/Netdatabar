@@ -78,6 +78,8 @@ Developer ID Application certificate and saved notary credentials (see the top o
 
 - **Click** the menu bar item for the popover. **Settings…** flips the popover to settings; **Quit** (⌘Q) exits.
 - **Units:** auto-scaling bytes (KB/s, MB/s) or bits (Kb/s, Mb/s). Totals are always in bytes.
+- **Theme:** *Standard* follows the system. *Terminal* is green and amber on pure black in a monospaced font.
+  The menu bar label looks the same in both.
 - **Refresh:** 0.5, 1 (default), 2 or 5 seconds.
 - **Interface:** *Auto* follows the primary physical interface (Wi-Fi, Ethernet, …) as reported by
   `NWPathMonitor`, and ignores loopback, VPN/tunnel (`utun`, `ipsec`, `wg`, …), AirDrop (`awdl`, `llw`)
@@ -103,6 +105,7 @@ Developer ID Application certificate and saved notary credentials (see the top o
 | `UpdateChecker.swift` | Weekly check of the GitHub releases API; notification and popover link when a newer version exists. |
 | `MenuBarLabel.swift` | Draws the stacked label as a template image with a fixed width. |
 | `PopoverView.swift`, `InsightsView.swift`, `SettingsView.swift` | SwiftUI popover, Swift Charts graphs, insights, settings. |
+| `Theme.swift` | Standard and Terminal colors for the popover. |
 | `NetdatabarApp.swift` | `NSStatusItem` + `NSPopover` glue. |
 | `AppIcon.icon` | Icon Composer bundle: two original SVG arrow layers on an automatic blue gradient. macOS adds Liquid Glass and the dark and tinted variants. Open it in Icon Composer (Xcode › Open Developer Tool) to adjust it. |
 
@@ -124,9 +127,17 @@ A template image needs only two string draws, and the system tints it for light 
 - The label image is redrawn only when its text changes.
 - The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden.
 - Ticking stops while the displays sleep, except for one sample at midnight. Kernel counters keep running, so totals stay correct.
-- Measured (Release, M2 Pro, two 5K displays, popover closed): about 1.7% of one core at a 1 s refresh
-  and 0.4% at 5 s, with 0 idle wakeups and about 20 MB of memory. Nearly all of that is AppKit compositing
-  the status item; Netdatabar's own sampling code doesn't register in `sample`.
+- Nearly all of the cost is AppKit compositing the status item; Netdatabar's own sampling code doesn't
+  register in `sample`.
+
+Measured with 1.2 (Release, 10-core M2 Pro, two 5K displays, popover closed, 45 seconds):
+
+| Refresh | CPU (one core) | Share of all 10 cores | Memory |
+|---|---|---|---|
+| 0.5 s | 2.2% | 0.2% | 20 MB |
+| 1 s (default) | 1.4% | 0.14% | 20 MB |
+| 2 s | 0.7% | 0.07% | 20 MB |
+| 5 s | 0.3% | 0.03% | 20 MB |
 
 ## Credits
 

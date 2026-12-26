@@ -41,14 +41,16 @@ struct PopoverView: View {
         }
         .padding(14)
         .frame(width: 300)
+        .themed(theme)
     }
 
     private var unit: RateUnit { stats.settings.unit }
+    private var theme: Theme { stats.settings.theme }
 
     private var header: some View {
         HStack(spacing: 0) {
-            rate("Download", "arrow.down", stats.down, .blue)
-            rate("Upload", "arrow.up", stats.up, .orange)
+            rate("Download", "arrow.down", stats.down, theme.down)
+            rate("Upload", "arrow.up", stats.up, theme.up)
         }
     }
 
@@ -67,9 +69,9 @@ struct PopoverView: View {
     private var totals: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
             GridRow {
-                Text("Totals").foregroundStyle(.secondary)
-                Image(systemName: "arrow.down").foregroundStyle(.blue)
-                Image(systemName: "arrow.up").foregroundStyle(.orange)
+                Text("Totals").foregroundStyle(theme.secondary)
+                Image(systemName: "arrow.down").foregroundStyle(theme.down)
+                Image(systemName: "arrow.up").foregroundStyle(theme.up)
             }
             .font(.caption)
             GridRow {
@@ -89,12 +91,12 @@ struct PopoverView: View {
     private var interfaceInfo: some View {
         HStack {
             Image(systemName: stats.monitor.isConnected ? "network" : "network.slash")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.secondary)
             VStack(alignment: .leading, spacing: 1) {
                 if let name = stats.interfaceName {
                     Text([stats.interfaceTitle, name].compactMap(\.self).joined(separator: " · "))
                     Text(stats.localIP ?? "No IP address")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.secondary)
                         .textSelection(.enabled)
                 } else {
                     Text("No network")
@@ -129,6 +131,7 @@ private struct RateChart: View {
         let now = stats.history.last?.time ?? .now
         let points = stats.history.filter { now.timeIntervalSince($0.time) <= span }
         let unit = settings.unit
+        let theme = settings.theme
 
         VStack(alignment: .trailing, spacing: 6) {
             Picker("Window", selection: $settings.chartSpan) {
@@ -142,14 +145,14 @@ private struct RateChart: View {
             Chart(points) { sample in
                 AreaMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
                          series: .value("Direction", "Download"))
-                    .foregroundStyle(.blue.opacity(0.18))
+                    .foregroundStyle(theme.down.opacity(0.18))
                 LineMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
                          series: .value("Direction", "Download"))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(theme.down)
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
                 LineMark(x: .value("Time", sample.time), y: .value("Rate", sample.up),
                          series: .value("Direction", "Upload"))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(theme.up)
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
             .chartXScale(domain: now.addingTimeInterval(-span)...now)
@@ -160,6 +163,7 @@ private struct RateChart: View {
                     AxisValueLabel {
                         if let v = value.as(Double.self) { Text(Format.rate(v, unit: unit)) }
                     }
+                    .foregroundStyle(theme.secondary)
                 }
             }
             .frame(height: 110)
