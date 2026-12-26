@@ -31,6 +31,7 @@ final class NetStats {
     private(set) var interfaceTitle: String?
     private(set) var localIP: String?
 
+    let startedAt = Date.now
     let settings: AppSettings
     let monitor: NetworkMonitor
 
@@ -47,6 +48,12 @@ final class NetStats {
         self.settings = settings
         self.monitor = monitor
         loadToday()
+    }
+
+    /// The samples inside the graph window the user picked.
+    var visibleHistory: [RateSample] {
+        let now = history.last?.time ?? .now
+        return history.filter { now.timeIntervalSince($0.time) <= TimeInterval(settings.chartSpan) }
     }
 
     // MARK: - Timer

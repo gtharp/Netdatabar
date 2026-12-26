@@ -21,8 +21,12 @@ struct PopoverView: View {
             switch page {
             case .settings:
                 SettingsView(stats: stats, updates: updates, settings: stats.settings) { page = .main }
+            case .insights where theme == .terminal:
+                TerminalInsightsView(stats: stats, updates: updates) { page = .main }
             case .insights:
                 InsightsView(stats: stats) { page = .main }
+            case .main where theme == .terminal:
+                TerminalMonitorView(stats: stats, updates: updates, page: $page)
             case .main:
                 header
                 RateChart(stats: stats)
@@ -121,17 +125,12 @@ struct PopoverView: View {
     }
 }
 
-/// Download/upload over the last 60 s or 5 min.
+/// The graph with its window picker.
 private struct RateChart: View {
     let stats: NetStats
 
     var body: some View {
         @Bindable var settings = stats.settings
-        let span = TimeInterval(settings.chartSpan)
-        let now = stats.history.last?.time ?? .now
-        let points = stats.history.filter { now.timeIntervalSince($0.time) <= span }
-        let unit = settings.unit
-        let theme = settings.theme
 
         VStack(alignment: .trailing, spacing: 6) {
             Picker("Window", selection: $settings.chartSpan) {
@@ -142,32 +141,57 @@ private struct RateChart: View {
             .labelsHidden()
             .fixedSize()
 
-            Chart(points) { sample in
-                AreaMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
-                         series: .value("Direction", "Download"))
-                    .foregroundStyle(theme.down.opacity(0.18))
-                LineMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
-                         series: .value("Direction", "Download"))
-                    .foregroundStyle(theme.down)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
-                LineMark(x: .value("Time", sample.time), y: .value("Rate", sample.up),
-                         series: .value("Direction", "Upload"))
-                    .foregroundStyle(theme.up)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
-            }
-            .chartXScale(domain: now.addingTimeInterval(-span)...now)
-            .chartXAxis(.hidden)
-            .chartYAxis {
-                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let v = value.as(Double.self) { Text(Format.rate(v, unit: unit)) }
-                    }
-                    .foregroundStyle(theme.secondary)
+            RatePlot(stats: stats)
+        }
+    }
+}
+
+/// Download/upload over the last 60 s or 5 min.
+struct RatePlot: View {
+    let stats: NetStats
+
+    var body: some View {
+        let span = TimeInterval(stats.settings.chartSpan)
+        let now = stats.history.last?.time ?? .now
+        let unit = stats.settings.unit
+        let theme = stats.settings.theme
+
+        Chart(stats.visibleHistory) { sample in
+            AreaMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
+                     series: .value("Direction", "Download"))
+                .foregroundStyle(theme.down.opacity(theme == .terminal ? 0.08 : 0.18))
+            LineMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
+                     series: .value("Direction", "Download"))
+                .foregroundStyle(theme.down)
+                .lineStyle(StrokeStyle(lineWidth: 1.5))
+            LineMark(x: .value("Time", sample.time), y: .value("Rate", sample.up),
+                     series: .value("Direction", "Upload"))
+                .foregroundStyle(theme.up)
+                .lineStyle(StrokeStyle(lineWidth: 1.5))
+        }
+        .chartXScale(domain: now.addingTimeInterval(-span)...now)
+        .chartXAxis(.hidden)
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                theme.gridLine
+                AxisValueLabel {
+                    if let v = value.as(Double.self) { Text(Format.rate(v, unit: unit)) }
                 }
+                .foregroundStyle(theme.secondary)
             }
-            .frame(height: 110)
-            .transaction { $0.animation = nil }
+        }
+        .frame(height: 110)
+        .transaction { $0.animation = nil }
+    }
+}
+
+extension Theme {
+    /// The system's grid line, or a dotted green one under Terminal.
+    @AxisMarkBuilder var gridLine: some AxisMark {
+        if self == .terminal {
+            AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [1, 3])).foregroundStyle(Theme.faintGreen)
+        } else {
+            AxisGridLine()
         }
     }
 }

@@ -78,7 +78,8 @@ Developer ID Application certificate and saved notary credentials (see the top o
 
 - **Click** the menu bar item for the popover. **Settings…** flips the popover to settings; **Quit** (⌘Q) exits.
 - **Units:** auto-scaling bytes (KB/s, MB/s) or bits (Kb/s, Mb/s). Totals are always in bytes.
-- **Theme:** *Standard* follows the system. *Terminal* is green and amber on pure black in a monospaced font.
+- **Theme:** *Standard* follows the system. *Terminal* lays the live view and Insights out like
+  shell output: green (download) and amber (upload) on near-black, monospaced, with faint scanlines.
   The menu bar label looks the same in both.
 - **Refresh:** 0.5, 1 (default), 2 or 5 seconds.
 - **Interface:** *Auto* follows the primary physical interface (Wi-Fi, Ethernet, …) as reported by
@@ -105,7 +106,8 @@ Developer ID Application certificate and saved notary credentials (see the top o
 | `UpdateChecker.swift` | Weekly check of the GitHub releases API; notification and popover link when a newer version exists. |
 | `MenuBarLabel.swift` | Draws the stacked label as a template image with a fixed width. |
 | `PopoverView.swift`, `InsightsView.swift`, `SettingsView.swift` | SwiftUI popover, Swift Charts graphs, insights, settings. |
-| `Theme.swift` | Standard and Terminal colors for the popover. |
+| `TerminalViews.swift` | The Terminal theme's layouts for the live view and insights. |
+| `Theme.swift` | Standard and Terminal colors, and the Terminal background. |
 | `NetdatabarApp.swift` | `NSStatusItem` + `NSPopover` glue. |
 | `AppIcon.icon` | Icon Composer bundle: two original SVG arrow layers on an automatic blue gradient. macOS adds Liquid Glass and the dark and tinted variants. Open it in Icon Composer (Xcode › Open Developer Tool) to adjust it. |
 

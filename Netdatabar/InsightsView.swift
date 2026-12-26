@@ -5,7 +5,8 @@ import SwiftUI
 struct InsightsView: View {
     let stats: NetStats
     var done: () -> Void
-    @AppStorage("insightsSpan") private var span = 7
+    static let spanKey = "insightsSpan"
+    @AppStorage(spanKey) private var span = 7
 
     private var theme: Theme { stats.settings.theme }
 
@@ -26,7 +27,7 @@ struct InsightsView: View {
                 .fixedSize()
             }
 
-            chart(shown)
+            UsageChart(days: shown, span: span, theme: theme)
 
             HStack(spacing: 0) {
                 total("Downloaded", "arrow.down", shown.reduce(0) { $0 + $1.down }, theme.down)
@@ -46,45 +47,6 @@ struct InsightsView: View {
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             }
         }
-    }
-
-    private func chart(_ days: [DayUsage]) -> some View {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: .now)
-        let start = calendar.date(byAdding: .day, value: 1 - span, to: today) ?? today
-        let end = calendar.date(byAdding: .day, value: 1, to: today) ?? today
-
-        return Chart(days) { day in
-            BarMark(x: .value("Day", day.date, unit: .day), y: .value("Downloaded", Double(day.down)))
-                .foregroundStyle(theme.down)
-            BarMark(x: .value("Day", day.date, unit: .day), y: .value("Uploaded", Double(day.up)))
-                .foregroundStyle(theme.up)
-        }
-        .chartXScale(domain: start...end)
-        .chartXAxis {
-            if span == 7 {
-                AxisMarks(values: .stride(by: .day)) { _ in
-                    AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
-                        .foregroundStyle(theme.secondary)
-                }
-            } else {
-                AxisMarks(values: .stride(by: .day, count: 7)) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                        .foregroundStyle(theme.secondary)
-                }
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let v = value.as(Double.self) { Text(v > 0 ? Format.total(UInt64(v)) : "0") }
-                }
-                .foregroundStyle(theme.secondary)
-            }
-        }
-        .frame(height: 110)
-        .transaction { $0.animation = nil }
     }
 
     private func total(_ title: String, _ symbol: String, _ bytes: UInt64, _ color: Color) -> some View {
@@ -131,5 +93,52 @@ struct InsightsView: View {
     private static func describe(_ change: Double) -> String {
         let percent = Int((abs(change) * 100).rounded())
         return percent == 0 ? "About the same" : "\(percent)% \(change > 0 ? "more" : "less")"
+    }
+}
+
+/// Bytes per day, uploads stacked on downloads.
+struct UsageChart: View {
+    let days: [DayUsage]
+    /// Calendar days on the axis, ending today.
+    let span: Int
+    let theme: Theme
+
+    var body: some View {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let start = calendar.date(byAdding: .day, value: 1 - span, to: today) ?? today
+        let end = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+
+        return Chart(days) { day in
+            BarMark(x: .value("Day", day.date, unit: .day), y: .value("Downloaded", Double(day.down)))
+                .foregroundStyle(theme.down)
+            BarMark(x: .value("Day", day.date, unit: .day), y: .value("Uploaded", Double(day.up)))
+                .foregroundStyle(theme.up)
+        }
+        .chartXScale(domain: start...end)
+        .chartXAxis {
+            if span == 7 {
+                AxisMarks(values: .stride(by: .day)) { _ in
+                    AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
+                        .foregroundStyle(theme.secondary)
+                }
+            } else {
+                AxisMarks(values: .stride(by: .day, count: 7)) { _ in
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        .foregroundStyle(theme.secondary)
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                theme.gridLine
+                AxisValueLabel {
+                    if let v = value.as(Double.self) { Text(v > 0 ? Format.total(UInt64(v)) : "0") }
+                }
+                .foregroundStyle(theme.secondary)
+            }
+        }
+        .frame(height: 110)
+        .transaction { $0.animation = nil }
     }
 }
