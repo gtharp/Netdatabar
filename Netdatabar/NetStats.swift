@@ -26,6 +26,7 @@ final class NetStats {
     private(set) var sessionUp: UInt64 = 0
     private(set) var todayDown: UInt64 = 0
     private(set) var todayUp: UInt64 = 0
+    private(set) var usage = UsageHistory()
     private(set) var interfaceName: String?
     private(set) var interfaceTitle: String?
     private(set) var localIP: String?
@@ -69,8 +70,16 @@ final class NetStats {
 
     private func pause() {
         timerTask?.cancel()
-        timerTask = nil
         saveToday()
+        // Still sample once at each midnight, so overnight traffic lands on the right day.
+        timerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let wait = self?.nextMidnight.timeIntervalSinceNow else { return }
+                try? await Task.sleep(for: .seconds(max(1, wait + 1)), clock: .continuous)
+                guard !Task.isCancelled, let self else { return }
+                self.tick(now: ContinuousClock().now)
+            }
+        }
     }
 
     /// One lightweight loop. The tolerance lets the system coalesce wakeups.
@@ -94,7 +103,6 @@ final class NetStats {
 
     private func tick(now: ContinuousClock.Instant) {
         resolveInterface()
-        rollOverIfNeeded()
 
         let current = CounterReader.counters(index: activeIndex)
         var deltaDown: UInt64 = 0, deltaUp: UInt64 = 0
@@ -114,6 +122,8 @@ final class NetStats {
 
         sessionDown &+= deltaDown; sessionUp &+= deltaUp
         todayDown &+= deltaDown; todayUp &+= deltaUp
+        // After adding the delta: it was measured since the last tick, so it belongs to the old day.
+        rollOverIfNeeded()
 
         down = Double(deltaDown) / seconds
         up = Double(deltaUp) / seconds
@@ -160,26 +170,36 @@ final class NetStats {
         localIP = NetworkMonitor.localIP(for: name)
     }
 
-    // MARK: - Today (persisted)
+    // MARK: - Today and past days (persisted)
 
+    var insights: UsageInsights {
+        UsageInsights(history: usage, today: DayUsage(date: .now, down: todayDown, up: todayUp))
+    }
+
+    /// At midnight, or on the first launch of a new day: files the finished day and starts at zero.
     private func rollOverIfNeeded() {
         let now = Date.now
         guard now >= nextMidnight else { return }
-        let start = Calendar.current.startOfDay(for: now)
-        if let saved = defaults.object(forKey: "todayDate") as? Date, saved != start {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: now)
+        if let saved = defaults.object(forKey: "todayDate") as? Date, !calendar.isDate(saved, inSameDayAs: now) {
+            usage.add(DayUsage(date: saved, down: todayDown, up: todayUp))
             todayDown = 0
             todayUp = 0
         }
+        usage.prune(now: now)
+        defaults.set(usage.data, forKey: "usageHistory")
         defaults.set(start, forKey: "todayDate")
-        nextMidnight = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? now.addingTimeInterval(86_400)
+        nextMidnight = calendar.date(byAdding: .day, value: 1, to: start) ?? now.addingTimeInterval(86_400)
         saveToday()
     }
 
+    /// The saved totals may be from an earlier day; `rollOverIfNeeded` then files them.
     private func loadToday() {
-        let start = Calendar.current.startOfDay(for: .now)
-        guard let saved = defaults.object(forKey: "todayDate") as? Date, saved == start else { return }
+        usage = UsageHistory(data: defaults.data(forKey: "usageHistory"))
         todayDown = UInt64(defaults.string(forKey: "todayDown") ?? "") ?? 0
         todayUp = UInt64(defaults.string(forKey: "todayUp") ?? "") ?? 0
+        rollOverIfNeeded()
     }
 
     func saveToday() {

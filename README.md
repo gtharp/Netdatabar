@@ -23,7 +23,8 @@ Netdatabar is free. Get the latest DMG from the
 Netdatabar to Applications. It is signed and notarized by Apple. You need an Apple Silicon Mac
 with macOS 27 or later.
 
-It collects no data: it only reads the byte counters macOS already keeps. Its only internet request is a
+It sends no data anywhere: it only reads the byte counters macOS already keeps, and stores daily
+totals on your Mac for 30 days. Its only internet request is a
 weekly check with GitHub for a new version, which you can turn off in settings.
 
 ## Requirements to build
@@ -84,6 +85,10 @@ Developer ID Application certificate and saved notary credentials (see the top o
 - **Updates:** once a week, Netdatabar checks GitHub for a newer release. If there is one, you get a
   notification that opens the download page, and a link in the popover. Nothing installs by itself.
   Settings shows your version and has a **Check Now** button.
+- **Insights:** downloads and uploads per day over the last 7 or 30 days, your typical usage for today's
+  weekday, how the past week compares with the one before, and your busiest day. Patterns appear once there
+  is enough history. Only daily totals are kept, only on your Mac; days older than 30 days are deleted at
+  midnight or at the next launch.
 - **Today** resets at local midnight and persists across relaunches. It counts traffic Netdatabar measured
   while it was running. **Session** counts since launch.
 
@@ -94,9 +99,10 @@ Developer ID Application certificate and saved notary credentials (see the top o
 | `InterfaceCounters.swift` | Reads 64-bit `if_data64` byte counters via `sysctl(NET_RT_IFLIST2)` (`if_msghdr2`). `getifaddrs`' 32-bit counters wrap at 4 GB, so they aren't used. |
 | `NetworkMonitor.swift` | `NWPathMonitor` (as an `AsyncSequence`) → primary physical interface; local IP and friendly names on demand. |
 | `NetStats.swift` | `@Observable` model. One `ContinuousClock` loop with tolerance; rate = Δbytes / real elapsed time. Drops negative deltas (counter reset) and jumps above 100 Gbit/s; resets the baseline when the interface changes, so there are no spikes. Keeps today's totals in UserDefaults. |
+| `UsageHistory.swift` | Finished days' totals (UserDefaults, 30 days at most) and the insights computed from them. |
 | `UpdateChecker.swift` | Weekly check of the GitHub releases API; notification and popover link when a newer version exists. |
 | `MenuBarLabel.swift` | Draws the stacked label as a template image with a fixed width. |
-| `PopoverView.swift`, `SettingsView.swift` | SwiftUI popover, Swift Charts graph, settings. |
+| `PopoverView.swift`, `InsightsView.swift`, `SettingsView.swift` | SwiftUI popover, Swift Charts graphs, insights, settings. |
 | `NetdatabarApp.swift` | `NSStatusItem` + `NSPopover` glue. |
 | `AppIcon.icon` | Icon Composer bundle: two original SVG arrow layers on an automatic blue gradient. macOS adds Liquid Glass and the dark and tinted variants. Open it in Icon Composer (Xcode › Open Developer Tool) to adjust it. |
 
@@ -117,7 +123,7 @@ A template image needs only two string draws, and the system tints it for light 
 - One sampling timer with 10% tolerance, plus a wakeup every six hours to see if the weekly update check is due.
 - The label image is redrawn only when its text changes.
 - The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden.
-- Ticking stops while the displays sleep. Kernel counters keep running, so totals stay correct.
+- Ticking stops while the displays sleep, except for one sample at midnight. Kernel counters keep running, so totals stay correct.
 - Measured (Release, M2 Pro, two 5K displays, popover closed): about 1.7% of one core at a 1 s refresh
   and 0.4% at 5 s, with 0 idle wakeups and about 20 MB of memory. Nearly all of that is AppKit compositing
   the status item; Netdatabar's own sampling code doesn't register in `sample`.

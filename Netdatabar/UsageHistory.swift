@@ -1,0 +1,99 @@
+import Foundation
+
+/// One finished day's totals.
+struct DayUsage: Codable, Identifiable, Sendable, Equatable {
+    /// Noon, so the entry keeps its calendar day when the time zone changes by a few hours.
+    let date: Date
+    var down: UInt64
+    var up: UInt64
+    var id: Date { date }
+    var total: UInt64 { down + up }
+
+    init(date: Date, down: UInt64, up: UInt64, calendar: Calendar = .current) {
+        self.date = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+        self.down = down
+        self.up = up
+    }
+}
+
+/// Finished days, kept only on this Mac. Anything older than 30 days (today included) is dropped.
+struct UsageHistory: Sendable {
+    static let retentionDays = 30
+    private(set) var days: [DayUsage] = []
+
+    init(days: [DayUsage] = []) { self.days = days }
+
+    init(data: Data?) {
+        days = data.flatMap { try? JSONDecoder().decode([DayUsage].self, from: $0) } ?? []
+    }
+
+    var data: Data? { try? JSONEncoder().encode(days) }
+
+    mutating func add(_ day: DayUsage, calendar: Calendar = .current) {
+        guard day.total > 0 else { return }
+        if let i = days.firstIndex(where: { calendar.isDate($0.date, inSameDayAs: day.date) }) {
+            days[i].down += day.down
+            days[i].up += day.up
+        } else {
+            days.append(day)
+            days.sort { $0.date < $1.date }
+        }
+    }
+
+    mutating func prune(now: Date = .now, calendar: Calendar = .current) {
+        days.removeAll { !(0..<Self.retentionDays).contains(calendar.daysAgo($0.date, from: now)) }
+    }
+}
+
+/// What the insights page shows. Values are nil until there is enough history to mean something.
+struct UsageInsights {
+    /// Past days plus today, oldest first.
+    let days: [DayUsage]
+    private let past: [DayUsage]
+    private let now: Date
+    private let calendar: Calendar
+
+    init(history: UsageHistory, today: DayUsage, now: Date = .now, calendar: Calendar = .current) {
+        past = history.days.filter { calendar.daysAgo($0.date, from: now) > 0 }
+        days = past + [today]
+        self.now = now
+        self.calendar = calendar
+    }
+
+    /// The last `count` calendar days, today included.
+    func last(_ count: Int) -> [DayUsage] {
+        days.filter { (0..<count).contains(calendar.daysAgo($0.date, from: now)) }
+    }
+
+    /// Average of earlier days that fall on today's weekday. Needs two of them.
+    var typicalForWeekday: UInt64? {
+        let weekday = calendar.component(.weekday, from: now)
+        let same = past.filter { calendar.component(.weekday, from: $0.date) == weekday }
+        return same.count >= 2 ? Self.average(same) : nil
+    }
+
+    var busiestDay: DayUsage? {
+        past.isEmpty ? nil : days.max { $0.total < $1.total }
+    }
+
+    /// Average day in the last 7 finished days relative to the 7 before: 0.25 means 25% more.
+    /// Needs at least 5 recorded days in each week.
+    var weeklyChange: Double? {
+        let recent = past.filter { (1...7).contains(calendar.daysAgo($0.date, from: now)) }
+        let before = past.filter { (8...14).contains(calendar.daysAgo($0.date, from: now)) }
+        guard recent.count >= 5, before.count >= 5 else { return nil }
+        let base = Double(Self.average(before))
+        return base > 0 ? Double(Self.average(recent)) / base - 1 : nil
+    }
+
+    private static func average(_ days: [DayUsage]) -> UInt64 {
+        days.reduce(0) { $0 + $1.total } / UInt64(days.count)
+    }
+}
+
+extension Calendar {
+    /// Whole calendar days between `date` and `now`; 0 is today.
+    func daysAgo(_ date: Date, from now: Date) -> Int {
+        dateComponents([.day], from: startOfDay(for: date), to: startOfDay(for: now)).day ?? 0
+    }
+}

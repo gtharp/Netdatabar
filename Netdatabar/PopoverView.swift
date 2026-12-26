@@ -1,22 +1,29 @@
 import Charts
 import SwiftUI
 
+enum PopoverPage: String {
+    case main, insights, settings
+}
+
 struct PopoverView: View {
     let stats: NetStats
     let updates: UpdateChecker
-    @State private var showingSettings: Bool
+    @State private var page: PopoverPage
 
-    init(stats: NetStats, updates: UpdateChecker, showingSettings: Bool = false) {
+    init(stats: NetStats, updates: UpdateChecker, page: PopoverPage = .main) {
         self.stats = stats
         self.updates = updates
-        _showingSettings = State(initialValue: showingSettings)
+        _page = State(initialValue: page)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if showingSettings {
-                SettingsView(stats: stats, updates: updates, settings: stats.settings) { showingSettings = false }
-            } else {
+            switch page {
+            case .settings:
+                SettingsView(stats: stats, updates: updates, settings: stats.settings) { page = .main }
+            case .insights:
+                InsightsView(stats: stats) { page = .main }
+            case .main:
                 header
                 RateChart(stats: stats)
                 totals
@@ -99,7 +106,9 @@ struct PopoverView: View {
 
     private var footer: some View {
         HStack {
-            Button("Settings…", systemImage: "gearshape") { showingSettings = true }
+            Button("Insights", systemImage: "chart.bar") { page = .insights }
+            Spacer()
+            Button("Settings…", systemImage: "gearshape") { page = .settings }
             Spacer()
             Button("Quit", systemImage: "power") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")

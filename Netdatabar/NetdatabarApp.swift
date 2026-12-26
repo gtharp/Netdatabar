@@ -40,10 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         observeLabel()
 
         #if DEBUG
-        // `open Netdatabar.app --args -debugOpen popover|settings` for visual checks.
+        // `open Netdatabar.app --args -debugOpen main|insights|settings` for visual checks.
         if let mode = UserDefaults.standard.string(forKey: "debugOpen") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in
-                showPopover(settings: mode == "settings")
+                showPopover(page: PopoverPage(rawValue: mode) ?? .main)
             }
         }
         #endif
@@ -71,11 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func showPopover(settings: Bool = false) {
+    private func showPopover(page: PopoverPage = .main) {
         guard let button = statusItem?.button else { return }
         stats.refreshDetails()
         // Built on open and released on close, so nothing renders while hidden.
-        let host = NSHostingController(rootView: PopoverView(stats: stats, updates: updates, showingSettings: settings))
+        let host = NSHostingController(rootView: PopoverView(stats: stats, updates: updates, page: page))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
