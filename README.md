@@ -79,7 +79,7 @@ Developer ID Application certificate and saved notary credentials (see the top o
 - **Click** the menu bar item for the popover. **Settings…** flips the popover to settings; **Quit** (⌘Q) exits.
 - **Units:** auto-scaling bytes (KB/s, MB/s) or bits (Kb/s, Mb/s). Totals are always in bytes.
 - **Theme:** *Standard* follows the system. *Terminal* lays the live view and Insights out like
-  shell output: green (download) and amber (upload) on near-black, monospaced, with faint scanlines.
+  shell output: green (download) and amber (upload) on near-black, in a monospaced font.
   It also turns the menu bar label amber and green. See [The Terminal theme, line by line](#the-terminal-theme-line-by-line).
 - **Refresh:** 0.5, 1 (default), 2 or 5 seconds.
 - **Interface:** *Auto* follows the primary physical interface (Wi-Fi, Ethernet, …) as reported by

@@ -84,7 +84,7 @@ struct TerminalMonitorView: View {
                 Text("↓ RX").foregroundStyle(Theme.dimGreen)
                 Text("↑ TX").foregroundStyle(Theme.amber)
             }
-            .font(.system(size: 10))
+            .font(.system(size: 11))
             counterRow("SESSION", stats.sessionDown, stats.sessionUp)
             counterRow("TODAY", stats.todayDown, stats.todayUp)
         }
@@ -116,7 +116,7 @@ struct TerminalMonitorView: View {
                     Text(verbatim: "rx.bytes=\(stats.sessionDown) tx.bytes=\(stats.sessionUp)")
                     Text(verbatim: "ifindex=\(if_nametoindex(name)) samples=\(stats.visibleHistory.count)")
                 }
-                .font(.system(size: 10))
+                .font(.system(size: 11))
                 .foregroundStyle(Theme.dimGreen)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -171,7 +171,7 @@ struct TerminalInsightsView: View {
                 }
                 Text("# stored on this mac only, kept \(UsageHistory.retentionDays) days")
             }
-            .font(.system(size: 10))
+            .font(.system(size: 11))
             .foregroundStyle(Theme.dimGreen)
 
             TerminalCommandLine {
@@ -209,7 +209,7 @@ struct TerminalInsightsView: View {
 
 private extension View {
     func terminalText() -> some View {
-        font(.system(size: 11)).buttonStyle(TerminalButtonStyle())
+        font(.system(size: 12)).buttonStyle(TerminalButtonStyle())
     }
 }
 
@@ -226,9 +226,10 @@ private struct TerminalHeader: View {
                 Spacer(minLength: 8)
                 Text(verbatim: "PID \(ProcessInfo.processInfo.processIdentifier) · \(status)")
             }
-            .font(.system(size: 9))
+            .font(.system(size: 10))
             .foregroundStyle(Theme.dimGreen)
             .lineLimit(1)
+            .minimumScaleFactor(0.85)
             TerminalRule()
         }
     }
@@ -240,8 +241,8 @@ private struct TerminalPrompt: View {
     var body: some View {
         Text("\(Text(verbatim: "~ ").foregroundStyle(Theme.amber))\(Text(verbatim: "% ").foregroundStyle(Theme.dimGreen))\(command)")
             .lineLimit(1)
+            .minimumScaleFactor(0.85)
             .truncationMode(.middle)
-            .phosphor()
     }
 }
 
@@ -272,7 +273,6 @@ private struct TerminalCursor: View {
                 .frame(width: 6, height: 12)
                 .opacity(on || reduceMotion ? 1 : 0)
         }
-        .phosphor()
         .accessibilityHidden(true)
     }
 }
@@ -303,7 +303,7 @@ private struct TerminalFigure: View {
         let parts = value.split(separator: /\s/, maxSplits: 1)
         VStack(alignment: .leading, spacing: 0) {
             Text(tag)
-                .font(.system(size: 10))
+                .font(.system(size: 11))
                 .foregroundStyle(color == Theme.amber ? color : Theme.dimGreen)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(parts.first ?? "").font(.system(size: 22, weight: .bold))
@@ -311,7 +311,6 @@ private struct TerminalFigure: View {
             }
             .foregroundStyle(color)
             .lineLimit(1)
-            .phosphor(color)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
