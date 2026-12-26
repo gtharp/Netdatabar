@@ -23,8 +23,8 @@ Netdatabar is free. Get the latest DMG from the
 Netdatabar to Applications. It is signed and notarized by Apple. You need an Apple Silicon Mac
 with macOS 27 or later.
 
-It sends no data anywhere: it only reads the byte counters macOS already keeps, and stores daily
-totals on your Mac for 30 days. Its only internet request is a
+It sends no data anywhere: it only reads the byte counters macOS already keeps, and stores hourly
+and daily totals on your Mac for 30 days. Its only internet request is a
 weekly check with GitHub for a new version, which you can turn off in settings.
 
 ## Requirements to build
@@ -89,8 +89,9 @@ Developer ID Application certificate and saved notary credentials (see the top o
   notification that opens the download page, and a link in the popover. Nothing installs by itself.
   Settings shows your version and has a **Check Now** button.
 - **Insights:** downloads and uploads per day over the last 7 or 30 days, your typical usage for today's
-  weekday, how the past week compares with the one before, and your busiest day. Patterns appear once there
-  is enough history. Only daily totals are kept, only on your Mac; days older than 30 days are deleted at
+  weekday, how the past week compares with the one before, your busiest day, and which hours of the day
+  you use the most (point at a column for its total). Hourly data starts with version 1.7. Patterns appear once there
+  is enough history. Only hourly and daily totals are kept, only on your Mac; days older than 30 days are deleted at
   midnight or at the next launch.
 - **Today** resets at local midnight and persists across relaunches. It counts traffic Netdatabar measured
   while it was running. **Session** counts since launch.
@@ -151,7 +152,11 @@ same width. On a light menu bar both colors switch to darker shades so they stay
 | `LOCAL` | The history is stored only on this Mac. |
 | `netdatabar history --days 7` | The number of days shown. |
 | `BYTES BY DAY`, `days [7] 30` | One bar per day for the last 7 or 30 days, today included. Green is download, with amber upload stacked on top. |
+| `# 1 block = 1 GB` | What one segment of a bar stands for, download and upload together. It adjusts to your busiest day shown. |
 | `rx.total` / `tx.total` | Everything downloaded and uploaded in those days. |
+| `BYTES BY HOUR` | When in the day your traffic happens: 24 columns from midnight (`00`) to midnight, download and upload together, added up over the days shown. Point at a column for its total. |
+| `peak=21:00` | The hour with the most traffic, here 9 to 10 pm. Its column is the brightest. |
+| `# hours recorded on 3 of 7 days` | Hourly data starts with version 1.7, so older days have none. |
 | `typical fri` | Your average total (download plus upload) on earlier days with today's weekday. Appears once there are two. |
 | `week vs prior` | Average daily total over the last 7 finished days, compared with the 7 before: `-8%` means 8% less. Needs at least 5 recorded days in each week. |
 | `max / dec 22` | The busiest day in the whole 30-day history, and its total. |
@@ -194,7 +199,7 @@ light and dark menu bars; under Terminal it is colored, with darker shades for l
 - One sampling timer with 10% tolerance, plus a wakeup every six hours to see if the weekly update check is due.
 - The label image is redrawn only when its text or the theme changes.
 - The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden.
-- Ticking stops while the displays sleep, except for one sample at midnight. Kernel counters keep running, so totals stay correct.
+- Ticking stops while the displays sleep, except for one sample at the top of each hour. Kernel counters keep running, so totals stay correct.
 - Nearly all of the cost is AppKit compositing the status item; Netdatabar's own sampling code doesn't
   register in `sample`.
 

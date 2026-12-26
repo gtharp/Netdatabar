@@ -18,7 +18,7 @@ enum Theme: String, CaseIterable, Identifiable, Sendable {
     static let dimGreen = Color(red: 0.53, green: 0.72, blue: 0.58)
     static let faintGreen = Color(red: 0.16, green: 0.27, blue: 0.184)
     fileprivate static let controlGreen = Color(red: 0.122, green: 0.682, blue: 0.314)
-    fileprivate static let nearBlack = Color(red: 0.012, green: 0.02, blue: 0.016)
+    static let nearBlack = Color(red: 0.012, green: 0.02, blue: 0.016)
 }
 
 extension View {

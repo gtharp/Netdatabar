@@ -6,13 +6,16 @@ struct DayUsage: Codable, Identifiable, Sendable, Equatable {
     let date: Date
     var down: UInt64
     var up: UInt64
+    /// Bytes (both directions) in each of the day's 24 hours; nil for days recorded before 1.7.
+    var hours: [UInt64]?
     var id: Date { date }
     var total: UInt64 { down + up }
 
-    init(date: Date, down: UInt64, up: UInt64, calendar: Calendar = .current) {
+    init(date: Date, down: UInt64, up: UInt64, hours: [UInt64]? = nil, calendar: Calendar = .current) {
         self.date = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
         self.down = down
         self.up = up
+        self.hours = hours.flatMap { $0.count == 24 && $0.contains { $0 > 0 } ? $0 : nil }
     }
 }
 
@@ -34,6 +37,7 @@ struct UsageHistory: Sendable {
         if let i = days.firstIndex(where: { calendar.isDate($0.date, inSameDayAs: day.date) }) {
             days[i].down += day.down
             days[i].up += day.up
+            days[i].hours = HourlyUsage.sum([days[i], day])
         } else {
             days.append(day)
             days.sort { $0.date < $1.date }
@@ -42,6 +46,30 @@ struct UsageHistory: Sendable {
 
     mutating func prune(now: Date = .now, calendar: Calendar = .current) {
         days.removeAll { !(0..<Self.retentionDays).contains(calendar.daysAgo($0.date, from: now)) }
+    }
+}
+
+/// When in the day traffic happens, added up over several days.
+struct HourlyUsage {
+    /// 24 totals, midnight first.
+    let bytes: [UInt64]
+    /// How many of the days have hourly data.
+    let recordedDays: Int
+    /// The hour (0–23) with the most traffic.
+    let peak: Int
+
+    /// Nil until some hourly data exists.
+    init?(_ days: [DayUsage]) {
+        guard let bytes = Self.sum(days), let top = bytes.max(), let peak = bytes.firstIndex(of: top) else { return nil }
+        self.bytes = bytes
+        self.peak = peak
+        recordedDays = days.count { $0.hours != nil }
+    }
+
+    static func sum(_ days: [DayUsage]) -> [UInt64]? {
+        let recorded = days.compactMap(\.hours).filter { $0.count == 24 }
+        guard !recorded.isEmpty else { return nil }
+        return (0..<24).map { hour in recorded.reduce(0) { $0 + $1[hour] } }
     }
 }
 

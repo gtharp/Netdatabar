@@ -156,6 +156,17 @@ struct TerminalInsightsView: View {
                 TerminalFigure(tag: "↑ tx.total", value: Format.total(up), color: Theme.amber)
             }
 
+            let hourly = HourlyUsage(shown)
+            if let hourly {
+                TerminalRule()
+                HStack {
+                    Text("BYTES BY HOUR").fontWeight(.semibold)
+                    Spacer(minLength: 8)
+                    TerminalField("peak", HourStrip.label(hourly.peak, .terminal))
+                }
+                HourStrip(hourly: hourly, theme: .terminal)
+            }
+
             TerminalRule()
             VStack(spacing: 3) {
                 patterns(insights)
@@ -166,6 +177,12 @@ struct TerminalInsightsView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
+                if down + up > 0 {
+                    Text("# 1 block = \(Format.total(UsageChart.blockSize(for: shown)))")
+                }
+                if let hourly, hourly.recordedDays < span {
+                    Text("# hours recorded on \(hourly.recordedDays) of \(span) days")
+                }
                 if insights.typicalForWeekday == nil || insights.weeklyChange == nil {
                     Text("# more patterns after about two weeks")
                 }

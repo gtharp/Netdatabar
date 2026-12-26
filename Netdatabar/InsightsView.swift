@@ -34,6 +34,23 @@ struct InsightsView: View {
                 total("Uploaded", "arrow.up", shown.reduce(0) { $0 + $1.up }, theme.up)
             }
 
+            if let hourly = HourlyUsage(shown) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("By hour").foregroundStyle(theme.secondary)
+                        Spacer(minLength: 6)
+                        Text("Busiest: \(HourStrip.label(hourly.peak))")
+                    }
+                    .font(.callout)
+                    HourStrip(hourly: hourly, theme: theme)
+                    if hourly.recordedDays < span {
+                        Text("Hourly data from \(hourly.recordedDays) of \(span) days")
+                            .font(.caption)
+                            .foregroundStyle(theme.secondary)
+                    }
+                }
+            }
+
             Divider()
             patterns(insights)
 
@@ -103,17 +120,44 @@ struct UsageChart: View {
     let span: Int
     let theme: Theme
 
+    /// The bytes one block of a Terminal bar stands for: a round number that cuts the
+    /// tallest bar into 12 blocks at most.
+    static func blockSize(for days: [DayUsage]) -> UInt64 {
+        let tallest = days.map(\.total).max() ?? 0
+        var power: UInt64 = 1
+        while true {
+            for step in [power, 2 * power, 5 * power] where tallest / step <= 12 { return step }
+            power *= 10
+        }
+    }
+
     var body: some View {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let start = calendar.date(byAdding: .day, value: 1 - span, to: today) ?? today
         let end = calendar.date(byAdding: .day, value: 1, to: today) ?? today
 
+        let block = Self.blockSize(for: days)
+
         return Chart(days) { day in
             BarMark(x: .value("Day", day.date, unit: .day), y: .value("Downloaded", Double(day.down)))
                 .foregroundStyle(theme.down)
             BarMark(x: .value("Day", day.date, unit: .day), y: .value("Uploaded", Double(day.up)))
                 .foregroundStyle(theme.up)
+            if theme == .terminal {
+                // Cuts in the background color, just wider than the bar. None right under the top,
+                // where one would hide a thin upload cap.
+                let cuts = Int((day.total - min(day.total, block / 5)) / block)
+                let midnight = calendar.startOfDay(for: day.date)
+                ForEach(0..<cuts, id: \.self) { n in
+                    RuleMark(xStart: .value("Day", midnight.addingTimeInterval(0.13 * 86_400)),
+                             xEnd: .value("Day", midnight.addingTimeInterval(0.87 * 86_400)),
+                             y: .value("Block", Double(UInt64(n + 1) * block)))
+                        .foregroundStyle(Theme.nearBlack)
+                        .lineStyle(StrokeStyle(lineWidth: 1))
+                        .accessibilityHidden(true)
+                }
+            }
         }
         .chartXScale(domain: start...end)
         .chartXAxis {
@@ -140,5 +184,49 @@ struct UsageChart: View {
         }
         .frame(height: 110)
         .transaction { $0.animation = nil }
+    }
+}
+
+/// 24 columns, midnight to midnight: when in the day the traffic happened.
+struct HourStrip: View {
+    let hourly: HourlyUsage
+    let theme: Theme
+    private let height: CGFloat = 28
+
+    var body: some View {
+        let top = Double(max(1, hourly.bytes[hourly.peak]))
+        VStack(spacing: 3) {
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(0..<24, id: \.self) { hour in
+                    let bytes = hourly.bytes[hour]
+                    Rectangle()
+                        .fill(bytes == 0 ? theme.secondary.opacity(0.35)
+                              : theme.down.opacity(hour == hourly.peak ? 1 : 0.6))
+                        .frame(height: bytes == 0 ? 1 : max(2, height * Double(bytes) / top))
+                        .frame(maxWidth: .infinity, minHeight: height, alignment: .bottom)
+                        .contentShape(.rect)
+                        .help("\(Self.label(hour, theme)): \(Format.total(bytes))")
+                }
+            }
+            HStack(spacing: 0) {
+                ForEach([0, 6, 12, 18], id: \.self) { hour in
+                    Text(theme == .terminal ? String(format: "%02d", hour) : Self.label(hour))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(theme.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Usage by hour")
+        .accessibilityValue("Busiest at \(Self.label(hourly.peak))")
+    }
+
+    /// "9 PM" in the user's format, or "21:00" under Terminal.
+    static func label(_ hour: Int, _ theme: Theme = .standard) -> String {
+        if theme == .terminal { return String(format: "%02d:00", hour) }
+        // A fixed date without a clock change, so every hour exists.
+        let date = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: hour))
+        return date?.formatted(.dateTime.hour()) ?? "\(hour)"
     }
 }

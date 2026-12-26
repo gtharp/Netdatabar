@@ -14,25 +14,40 @@ import SwiftUI
 enum MenuBarLabel {
     private static let arrowGap: CGFloat = 3
 
-    private static func font(_ theme: Theme) -> NSFont {
-        theme == .terminal ? .monospacedSystemFont(ofSize: 9, weight: .semibold)
-            : .monospacedDigitSystemFont(ofSize: 9, weight: .medium)
+    /// A theme's font and measurements, created once and kept for the life of the app.
+    ///
+    /// Don't create the font per draw. AppKit shares system fonts and frees them with their
+    /// last user, so a font that comes and goes on every redraw can be freed while another
+    /// thread (SwiftUI drawing text, say) looks it up. CoreText then throws "attempt to insert
+    /// nil object" and the app crashes, as 1.6 did.
+    private struct Style {
+        let font: NSFont
+        let valueX: CGFloat
+        let size: NSSize
+
+        init(_ font: NSFont) {
+            self.font = font
+            valueX = width("↑", font) + arrowGap
+            size = NSSize(width: valueX + width(Format.widestRate, font), height: 22)
+        }
     }
+
+    // NSFont isn't marked Sendable, but it is immutable.
+    nonisolated(unsafe) private static let standard = Style(.monospacedDigitSystemFont(ofSize: 9, weight: .medium))
+    nonisolated(unsafe) private static let terminal = Style(.monospacedSystemFont(ofSize: 9, weight: .semibold))
+
+    private static func style(_ theme: Theme) -> Style { theme == .terminal ? terminal : standard }
 
     private static func width(_ text: String, _ font: NSFont) -> CGFloat {
         ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
     /// Fixed width from the widest possible value, so the item never jitters.
-    static func size(_ theme: Theme) -> NSSize {
-        let font = font(theme)
-        return NSSize(width: width("↑", font) + arrowGap + width(Format.widestRate, font), height: 22)
-    }
+    static func size(_ theme: Theme) -> NSSize { style(theme).size }
 
     static func image(up: String, down: String, theme: Theme) -> NSImage {
         let image = NSImage(size: size(theme), flipped: true) { rect in
-            let font = font(theme)
-            let valueX = width("↑", font) + arrowGap
+            let font = style(theme).font, valueX = style(theme).valueX
             let right = NSMutableParagraphStyle()
             right.alignment = .right
             let lineHeight = ceil(font.ascender - font.descender)

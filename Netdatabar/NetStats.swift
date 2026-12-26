@@ -26,6 +26,7 @@ final class NetStats {
     private(set) var sessionUp: UInt64 = 0
     private(set) var todayDown: UInt64 = 0
     private(set) var todayUp: UInt64 = 0
+    private(set) var todayHours = [UInt64](repeating: 0, count: 24)
     private(set) var usage = UsageHistory()
     private(set) var interfaceName: String?
     private(set) var interfaceTitle: String?
@@ -42,6 +43,8 @@ final class NetStats {
     @ObservationIgnored private var seenGeneration = -1
     @ObservationIgnored private var nextMidnight = Date.distantPast
     @ObservationIgnored private var lastSave = Date.distantPast
+    /// Hour of the previous sample, which is when the next delta starts.
+    @ObservationIgnored private var sampleHour = Calendar.current.component(.hour, from: .now)
     @ObservationIgnored private let defaults = UserDefaults.standard
 
     init(settings: AppSettings, monitor: NetworkMonitor) {
@@ -78,10 +81,11 @@ final class NetStats {
     private func pause() {
         timerTask?.cancel()
         saveToday()
-        // Still sample once at each midnight, so overnight traffic lands on the right day.
+        // Still sample at the top of each hour, so traffic lands on the right hour and day.
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let wait = self?.nextMidnight.timeIntervalSinceNow else { return }
+                guard self != nil else { return }
+                let wait = Calendar.current.dateInterval(of: .hour, for: .now)?.end.timeIntervalSinceNow ?? 3600
                 try? await Task.sleep(for: .seconds(max(1, wait + 1)), clock: .continuous)
                 guard !Task.isCancelled, let self else { return }
                 self.tick(now: ContinuousClock().now)
@@ -129,7 +133,9 @@ final class NetStats {
 
         sessionDown &+= deltaDown; sessionUp &+= deltaUp
         todayDown &+= deltaDown; todayUp &+= deltaUp
-        // After adding the delta: it was measured since the last tick, so it belongs to the old day.
+        if deltaDown + deltaUp > 0 { todayHours[sampleHour] &+= deltaDown + deltaUp }
+        // After adding the delta: it was measured since the last tick, so it belongs to the old hour and day.
+        sampleHour = Calendar.current.component(.hour, from: .now)
         rollOverIfNeeded()
 
         down = Double(deltaDown) / seconds
@@ -180,7 +186,7 @@ final class NetStats {
     // MARK: - Today and past days (persisted)
 
     var insights: UsageInsights {
-        UsageInsights(history: usage, today: DayUsage(date: .now, down: todayDown, up: todayUp))
+        UsageInsights(history: usage, today: DayUsage(date: .now, down: todayDown, up: todayUp, hours: todayHours))
     }
 
     /// At midnight, or on the first launch of a new day: files the finished day and starts at zero.
@@ -190,9 +196,10 @@ final class NetStats {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: now)
         if let saved = defaults.object(forKey: "todayDate") as? Date, !calendar.isDate(saved, inSameDayAs: now) {
-            usage.add(DayUsage(date: saved, down: todayDown, up: todayUp))
+            usage.add(DayUsage(date: saved, down: todayDown, up: todayUp, hours: todayHours))
             todayDown = 0
             todayUp = 0
+            todayHours = [UInt64](repeating: 0, count: 24)
         }
         usage.prune(now: now)
         defaults.set(usage.data, forKey: "usageHistory")
@@ -206,6 +213,8 @@ final class NetStats {
         usage = UsageHistory(data: defaults.data(forKey: "usageHistory"))
         todayDown = UInt64(defaults.string(forKey: "todayDown") ?? "") ?? 0
         todayUp = UInt64(defaults.string(forKey: "todayUp") ?? "") ?? 0
+        if let data = defaults.data(forKey: "todayHours"),
+           let hours = try? JSONDecoder().decode([UInt64].self, from: data), hours.count == 24 { todayHours = hours }
         rollOverIfNeeded()
     }
 
@@ -213,6 +222,7 @@ final class NetStats {
         // Strings, because UserDefaults has no UInt64 type.
         defaults.set(String(todayDown), forKey: "todayDown")
         defaults.set(String(todayUp), forKey: "todayUp")
+        defaults.set(try? JSONEncoder().encode(todayHours), forKey: "todayHours")
         lastSave = .now
     }
 }
