@@ -12,16 +12,18 @@ totals, the apps using the most data right now, and the active interface and loc
 In the menu bar: <img src="docs/menubar.png" width="62" alt="Stacked upload and download speeds in the menu bar">
 
 <p>
-  <img src="docs/popover.png" width="372" alt="Popover with current speeds, a one-minute graph, session and today totals, and the active interface">
-  <img src="docs/settings.png" width="372" alt="Settings for units, refresh rate, interface, launch at login and weekly update checks">
+  <img src="docs/popover.png" width="372" alt="Popover with current speeds, a one-minute graph, session and today totals, the top apps, and the active interface">
+  <img src="docs/settings.png" width="372" alt="Settings for units, theme, refresh rate, interface, launch at login and weekly update checks">
 </p>
 
 Prefer a hacker look? Switch to the [Terminal theme](#the-terminal-theme-line-by-line) in settings:
 
 <p>
-  <img src="docs/terminal.png" width="326" alt="Terminal theme live view: green and amber monospaced text on black, with speeds, graph and byte counters">
+  <img src="docs/terminal.png" width="326" alt="Terminal theme live view: green and amber monospaced text on black, with speeds, graph, byte counters and top apps">
   <img src="docs/terminal-insights.png" width="326" alt="Terminal theme insights: usage by day and by hour, totals and patterns">
 </p>
+
+The screenshots show sample data.
 
 ## Download
 
@@ -116,7 +118,7 @@ your current settings; there is no command-line tool.
 In the menu bar: <img src="docs/terminal-menubar.png" width="78" alt="Amber upload and green download speeds in a monospaced font in the menu bar">
 
 <p>
-  <img src="docs/terminal.png" width="326" alt="Terminal theme live view: speeds, graph, byte counters and interface details">
+  <img src="docs/terminal.png" width="326" alt="Terminal theme live view: speeds, graph, byte counters, top apps and interface details">
   <img src="docs/terminal-insights.png" width="326" alt="Terminal theme insights: a bar per day, totals and patterns">
 </p>
 
