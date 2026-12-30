@@ -2,7 +2,7 @@
 
 A minimal macOS menu bar network monitor: live ↑ upload / ↓ download in a stacked,
 fixed-width label, with a popover showing a 1- or 5-minute graph, session and today
-totals, and the active interface and local IP.
+totals, the apps using the most data right now, and the active interface and local IP.
 
 - 100% Swift 6 (strict concurrency), SwiftUI popover and settings, Swift Charts
 - Apple Silicon only (arm64), macOS 27+
@@ -100,6 +100,10 @@ Developer ID Application certificate and saved notary credentials (see the top o
   you use the most (point at a column for its total). Hourly data starts with version 1.7. Patterns appear once there
   is enough history. Only hourly and daily totals are kept, only on your Mac; days older than 30 days are deleted at
   midnight or at the next launch.
+- **Top apps:** the five apps or services using the network most right now, updated every two seconds.
+  An app's helper processes count toward the app. macOS does some transfers on behalf of apps, and those
+  appear under the service's name, such as `nsurlsessiond`. With a VPN on, traffic can count under both the app
+  and the VPN. Nothing is recorded: the list is measured only while the live view is open.
 - **Today** resets at local midnight and persists across relaunches. It counts traffic Netdatabar measured
   while it was running. **Session** counts since launch.
 
@@ -145,6 +149,7 @@ same width. On a light menu bar both colors switch to darker shades so they stay
 | Graph | Speed over time, newest at the right. The scale on the right adjusts itself to the traffic. |
 | `SESSION` | Total downloaded and uploaded since launch. |
 | `TODAY` | Total since local midnight, kept across relaunches. Counts only while Netdatabar runs. |
+| `TOP APPS` | The five apps or services using the network most right now, with their download and upload speeds. Measured only while this view is open. |
 | `en0 :: inet 192.168.1.20` | The interface's system name and your Mac's address on the local network, not your public address. `inet` is IPv4, `inet6` is IPv6. You can select and copy the address. |
 | `rx.bytes=` `tx.bytes=` | The `SESSION` totals as exact byte counts, not rounded. |
 | `ifindex=14` | The number macOS uses internally for the interface. |
@@ -179,6 +184,7 @@ same width. On a light menu bar both colors switch to darker shades so they stay
 | `InterfaceCounters.swift` | Reads 64-bit `if_data64` byte counters via `sysctl(NET_RT_IFLIST2)` (`if_msghdr2`). `getifaddrs`' 32-bit counters wrap at 4 GB, so they aren't used. |
 | `NetworkMonitor.swift` | `NWPathMonitor` (as an `AsyncSequence`) → primary physical interface; local IP and friendly names on demand. |
 | `NetStats.swift` | `@Observable` model. One `ContinuousClock` loop with tolerance; rate = Δbytes / real elapsed time. Drops negative deltas (counter reset) and jumps above 100 Gbit/s; resets the baseline when the interface changes, so there are no spikes. Keeps today's totals in UserDefaults. |
+| `TopApps.swift` | Runs macOS's `nettop` while the live view is open, turns its per-process byte counts into rates, and adds helper processes to their app. |
 | `UsageHistory.swift` | Finished days' totals (UserDefaults, 30 days at most) and the insights computed from them. |
 | `UpdateChecker.swift` | Weekly check of the GitHub releases API; notification and popover link when a newer version exists. |
 | `MenuBarLabel.swift` | Draws the stacked label as a fixed-width image: a template image under Standard, colored under Terminal. |
@@ -206,6 +212,7 @@ light and dark menu bars; under Terminal it is colored, with darker shades for l
 - One sampling timer with 10% tolerance, plus a wakeup every six hours to see if the weekly update check is due.
 - The label image is redrawn only when its text or the theme changes.
 - The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden.
+- `nettop`, which feeds the top apps list, starts with the live view and ends when you leave it or close the popover.
 - Ticking stops while the displays sleep, except for one sample at the top of each hour. Kernel counters keep running, so totals stay correct.
 - Nearly all of the cost is AppKit compositing the status item; Netdatabar's own sampling code doesn't
   register in `sample`.

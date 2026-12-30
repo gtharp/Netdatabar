@@ -32,6 +32,8 @@ struct PopoverView: View {
                 RateChart(stats: stats)
                 totals
                 Divider()
+                TopAppsView(unit: unit)
+                Divider()
                 interfaceInfo
                 Divider()
                 if let version = updates.availableVersion {

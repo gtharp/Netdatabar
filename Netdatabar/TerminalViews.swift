@@ -38,6 +38,8 @@ struct TerminalMonitorView: View {
 
             counters
             TerminalRule()
+            TerminalTopApps(unit: settings.unit)
+            TerminalRule()
             interface
 
             if let version = updates.availableVersion {
@@ -124,6 +126,44 @@ struct TerminalMonitorView: View {
                 Text("no network").foregroundStyle(Theme.amber)
             }
         }
+    }
+}
+
+/// The busiest apps and services, laid out like `top`.
+private struct TerminalTopApps: View {
+    let unit: RateUnit
+    @State private var top = TopApps()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            row(Text("TOP APPS").foregroundStyle(Theme.dimGreen),
+                Text("↓ RX").foregroundStyle(Theme.dimGreen), Text("↑ TX"))
+                .font(.system(size: 11))
+            // Always the same number of rows, so the popover keeps its height.
+            ForEach(0..<TopApps.limit, id: \.self) { index in
+                if index < top.apps.count {
+                    let app = top.apps[index]
+                    row(Text(app.name), Text(Format.rate(app.down, unit: unit)),
+                        Text(Format.rate(app.up, unit: unit)))
+                        .help(app.name)
+                } else {
+                    Text(index == 0 ? "# \(top.placeholder.lowercased())" : " ")
+                        .foregroundStyle(Theme.dimGreen)
+                }
+            }
+        }
+        .task { await top.run() }
+    }
+
+    private func row(_ name: Text, _ down: Text, _ up: Text) -> some View {
+        HStack(spacing: 6) {
+            name.truncationMode(.middle)
+            Spacer(minLength: 0)
+            down.frame(width: 66, alignment: .trailing)
+            up.foregroundStyle(Theme.amber).frame(width: 66, alignment: .trailing)
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
     }
 }
 
