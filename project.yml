@@ -9,10 +9,14 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     ARCHS: arm64
-    ONLY_ACTIVE_ARCH: YES
     MACOSX_DEPLOYMENT_TARGET: "27.0"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
+  configs:
+    Debug:
+      ONLY_ACTIVE_ARCH: YES
+    Release:
+      ONLY_ACTIVE_ARCH: NO
 targets:
   Netdatabar:
     type: application
@@ -27,8 +31,8 @@ targets:
       path: Netdatabar/Info.plist
       properties:
         CFBundleDisplayName: Netdatabar
-        CFBundleShortVersionString: "1.8"
-        CFBundleVersion: "9"
+        CFBundleShortVersionString: "1.9"
+        CFBundleVersion: "10"
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: "© 2026 George Tharp. MIT License."
@@ -45,3 +49,20 @@ targets:
         Release:
           # Drops get-task-allow, which Apple's notary service rejects.
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+    scheme:
+      testTargets:
+        - NetdatabarTests
+  NetdatabarTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: NetdatabarTests
+    dependencies:
+      - target: Netdatabar
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.gtharp.netdatabar.tests
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        GENERATE_INFOPLIST_FILE: YES

@@ -67,14 +67,18 @@ struct InsightsView: View {
     }
 
     private func total(_ title: String, _ symbol: String, _ bytes: UInt64, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let formatted = Format.total(bytes)
+        return VStack(alignment: .leading, spacing: 2) {
             Label(title, systemImage: symbol)
                 .font(.caption)
                 .foregroundStyle(color)
-            Text(Format.total(bytes))
+            Text(formatted)
                 .font(.title3.weight(.semibold).monospacedDigit())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(formatted)
     }
 
     @ViewBuilder private func patterns(_ insights: UsageInsights) -> some View {
@@ -105,6 +109,7 @@ struct InsightsView: View {
             Spacer(minLength: 6)
             Text(value)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private static func describe(_ change: Double) -> String {
@@ -125,10 +130,16 @@ struct UsageChart: View {
     static func blockSize(for days: [DayUsage]) -> UInt64 {
         let tallest = days.map(\.total).max() ?? 0
         var power: UInt64 = 1
-        while true {
-            for step in [power, 2 * power, 5 * power] where tallest / step <= 12 { return step }
-            power *= 10
+        for _ in 0..<19 {
+            for factor: UInt64 in [1, 2, 5] {
+                let (step, overflow) = power.multipliedReportingOverflow(by: factor)
+                if !overflow, tallest / step <= 12 { return step }
+            }
+            let (next, overflow) = power.multipliedReportingOverflow(by: 10)
+            if overflow { break }
+            power = next
         }
+        return max(1, tallest / 12)
     }
 
     var body: some View {
@@ -177,7 +188,9 @@ struct UsageChart: View {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
                 theme.gridLine
                 AxisValueLabel {
-                    if let v = value.as(Double.self) { Text(v > 0 ? Format.total(UInt64(v)) : "0") }
+                    if let v = value.as(Double.self) {
+                        Text(v.isFinite && v > 0 ? Format.total(UInt64(min(v, Double(UInt64.max - 1)))) : "0")
+                    }
                 }
                 .foregroundStyle(theme.secondary)
             }
@@ -192,6 +205,18 @@ struct HourStrip: View {
     let hourly: HourlyUsage
     let theme: Theme
     private let height: CGFloat = 28
+
+    /// Precomputed standard labels for hours 0–23 so `body` doesn't allocate 29 formatters per render.
+    private static let standardLabels: [String] = {
+        let calendar = Calendar.current
+        return (0..<24).map { hour in
+            // A fixed date without a clock change, so every hour exists.
+            let date = calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: hour))
+            return date?.formatted(.dateTime.hour()) ?? "\(hour)"
+        }
+    }()
+
+    private static let terminalLabels: [String] = (0..<24).map { String(format: "%02d:00", $0) }
 
     var body: some View {
         let top = Double(max(1, hourly.bytes[hourly.peak]))
@@ -224,9 +249,7 @@ struct HourStrip: View {
 
     /// "9 PM" in the user's format, or "21:00" under Terminal.
     static func label(_ hour: Int, _ theme: Theme = .standard) -> String {
-        if theme == .terminal { return String(format: "%02d:00", hour) }
-        // A fixed date without a clock change, so every hour exists.
-        let date = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: hour))
-        return date?.formatted(.dateTime.hour()) ?? "\(hour)"
+        guard (0..<24).contains(hour) else { return "\(hour)" }
+        return theme == .terminal ? terminalLabels[hour] : standardLabels[hour]
     }
 }

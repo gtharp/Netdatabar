@@ -9,7 +9,7 @@ struct DayUsage: Codable, Identifiable, Sendable, Equatable {
     /// Bytes (both directions) in each of the day's 24 hours; nil for days recorded before 1.7.
     var hours: [UInt64]?
     var id: Date { date }
-    var total: UInt64 { down + up }
+    var total: UInt64 { down.saturatingAdd(up) }
 
     init(date: Date, down: UInt64, up: UInt64, hours: [UInt64]? = nil, calendar: Calendar = .current) {
         self.date = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
@@ -35,8 +35,8 @@ struct UsageHistory: Sendable {
     mutating func add(_ day: DayUsage, calendar: Calendar = .current) {
         guard day.total > 0 else { return }
         if let i = days.firstIndex(where: { calendar.isDate($0.date, inSameDayAs: day.date) }) {
-            days[i].down += day.down
-            days[i].up += day.up
+            days[i].down = days[i].down.saturatingAdd(day.down)
+            days[i].up = days[i].up.saturatingAdd(day.up)
             days[i].hours = HourlyUsage.sum([days[i], day])
         } else {
             days.append(day)
@@ -50,7 +50,7 @@ struct UsageHistory: Sendable {
 }
 
 /// When in the day traffic happens, added up over several days.
-struct HourlyUsage {
+struct HourlyUsage: Sendable {
     /// 24 totals, midnight first.
     let bytes: [UInt64]
     /// How many of the days have hourly data.
@@ -58,9 +58,11 @@ struct HourlyUsage {
     /// The hour (0–23) with the most traffic.
     let peak: Int
 
-    /// Nil until some hourly data exists.
+    /// Nil until some non-zero hourly data exists.
     init?(_ days: [DayUsage]) {
-        guard let bytes = Self.sum(days), let top = bytes.max(), let peak = bytes.firstIndex(of: top) else { return nil }
+        guard let bytes = Self.sum(days),
+              let top = bytes.max(), top > 0,
+              let peak = bytes.firstIndex(of: top) else { return nil }
         self.bytes = bytes
         self.peak = peak
         recordedDays = days.count { $0.hours != nil }
@@ -69,12 +71,12 @@ struct HourlyUsage {
     static func sum(_ days: [DayUsage]) -> [UInt64]? {
         let recorded = days.compactMap(\.hours).filter { $0.count == 24 }
         guard !recorded.isEmpty else { return nil }
-        return (0..<24).map { hour in recorded.reduce(0) { $0 + $1[hour] } }
+        return (0..<24).map { hour in recorded.reduce(UInt64(0)) { $0.saturatingAdd($1[hour]) } }
     }
 }
 
 /// What the insights page shows. Values are nil until there is enough history to mean something.
-struct UsageInsights {
+struct UsageInsights: Sendable {
     /// Past days plus today, oldest first.
     let days: [DayUsage]
     private let past: [DayUsage]
@@ -115,7 +117,7 @@ struct UsageInsights {
     }
 
     private static func average(_ days: [DayUsage]) -> UInt64 {
-        days.reduce(0) { $0 + $1.total } / UInt64(days.count)
+        days.reduce(UInt64(0)) { $0.saturatingAdd($1.total) } / UInt64(days.count)
     }
 }
 
@@ -123,5 +125,12 @@ extension Calendar {
     /// Whole calendar days between `date` and `now`; 0 is today.
     func daysAgo(_ date: Date, from now: Date) -> Int {
         dateComponents([.day], from: startOfDay(for: date), to: startOfDay(for: now)).day ?? 0
+    }
+}
+
+private extension UInt64 {
+    func saturatingAdd(_ other: UInt64) -> UInt64 {
+        let (sum, overflow) = addingReportingOverflow(other)
+        return overflow ? .max : sum
     }
 }

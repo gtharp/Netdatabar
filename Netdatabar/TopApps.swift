@@ -1,10 +1,11 @@
 import Darwin
 import Foundation
 import Observation
+import os
 import SwiftUI
 
 /// Current traffic of one app or service, with its helper processes added in.
-struct AppTraffic: Identifiable, Sendable {
+struct AppTraffic: Identifiable, Sendable, Equatable {
     let name: String
     var down: Double
     var up: Double
@@ -27,20 +28,8 @@ final class TopApps {
     func run() async {
         state = .measuring
         apps = []
-        var names: [String: String] = [:]
-        for await sample in NettopReader.samples() {
-            var traffic: [String: AppTraffic] = [:]
-            for process in sample.processes where process.down + process.up > 0 {
-                let key = "\(process.name).\(process.pid)"
-                let name = names[key] ?? ProcessName.resolve(pid: process.pid, fallback: process.name)
-                names[key] = name
-                traffic[name, default: AppTraffic(name: name, down: 0, up: 0)].down
-                    += Double(process.down) / sample.seconds
-                traffic[name]?.up += Double(process.up) / sample.seconds
-            }
-            apps = Array(traffic.values
-                .sorted { ($0.total, $1.name) > ($1.total, $0.name) }
-                .prefix(Self.limit))
+        for await top in NettopReader.topApps(limit: Self.limit) {
+            apps = top
             state = .running
         }
         if !Task.isCancelled {
@@ -52,7 +41,7 @@ final class TopApps {
 
 // MARK: - nettop
 
-struct ProcessBytes: Sendable {
+struct ProcessBytes: Sendable, Equatable {
     let name: String
     let pid: pid_t
     let down: UInt64
@@ -60,71 +49,187 @@ struct ProcessBytes: Sendable {
 }
 
 enum NettopReader {
-    struct Sample: Sendable {
-        let processes: [ProcessBytes]
-        let seconds: Double
+    /// Active `nettop` processes, tracked so `terminateAll()` can clean up synchronously on quit.
+    private static let activeProcesses = OSAllocatedUnfairLock(initialState: [ObjectIdentifier: Process]())
+
+    static var activeProcessCount: Int {
+        activeProcesses.withLock(\.count)
     }
 
-    /// Bytes per process since the previous sample, every two seconds.
-    static func samples() -> AsyncStream<Sample> {
-        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
-            // `script` gives nettop a terminal; without one it holds its output back. It also
-            // ends nettop when Netdatabar quits or crashes. An orphan would use a full core.
-            let nettop = Process()
-            nettop.executableURL = URL(filePath: "/usr/bin/script")
-            // Per process, deltas, endless CSV, raw numbers, no name lookups, no loopback.
-            nettop.arguments = ["-q", "/dev/null", "/usr/bin/nettop", "-P", "-d", "-L", "0", "-s", "2",
-                                "-x", "-n", "-t", "external", "-J", "bytes_in,bytes_out"]
-            // Never written to, but must stay open: nettop spins once its input ends.
-            let input = Pipe(), output = Pipe()
-            nettop.standardInput = input
-            nettop.standardOutput = output
-            nettop.standardError = FileHandle.nullDevice
-            do { try nettop.run() } catch { return continuation.finish() }
+    /// Terminates and reaps all running `nettop` children immediately (called on app quit).
+    static func terminateAll() {
+        let processes = activeProcesses.withLock { state -> [Process] in
+            let list = Array(state.values)
+            state.removeAll()
+            return list
+        }
+        for process in processes {
+            stopAndReap(process)
+        }
+    }
 
-            continuation.onTermination = { _ in nettop.terminate() }
-            Thread.detachNewThread {
-                withExtendedLifetime(input) {
-                    read(from: output.fileHandleForReading.fileDescriptor) { continuation.yield($0) }
-                }
+    /// Aggregated top apps every two seconds. Parsing and executable-path resolution
+    /// run off the main actor so `@MainActor` only receives the final top-N array.
+    static func topApps(limit: Int = TopApps.limit) -> AsyncStream<[AppTraffic]> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            var master: Int32 = -1
+            var slave: Int32 = -1
+            // Give nettop a direct PTY so stdout is line-buffered without `/usr/bin/script`.
+            // Owning `nettop` directly ensures SIGTERM terminates it instead of orphaning it.
+            guard openpty(&master, &slave, nil, nil, nil) == 0 else {
                 continuation.finish()
+                return
+            }
+            let masterFD = master
+            _ = fcntl(masterFD, F_SETFD, FD_CLOEXEC)
+            _ = fcntl(slave, F_SETFD, FD_CLOEXEC)
+
+            let slaveHandle = FileHandle(fileDescriptor: slave, closeOnDealloc: true)
+            let nettop = Process()
+            nettop.executableURL = URL(filePath: "/usr/bin/nettop")
+            // Per process, deltas, endless CSV, raw numbers, no name lookups, no loopback.
+            nettop.arguments = ["-P", "-d", "-L", "0", "-s", "2",
+                                "-x", "-n", "-t", "external", "-J", "bytes_in,bytes_out"]
+            nettop.standardInput = slaveHandle
+            nettop.standardOutput = slaveHandle
+            nettop.standardError = FileHandle.nullDevice
+
+            do {
+                try nettop.run()
+            } catch {
+                try? slaveHandle.close()
+                Darwin.close(masterFD)
+                continuation.finish()
+                return
+            }
+            // Close the parent's copy of the slave PTY so `masterFD` hits EOF/EIO when `nettop` exits.
+            try? slaveHandle.close()
+
+            let key = ObjectIdentifier(nettop)
+            activeProcesses.withLock { $0[key] = nettop }
+
+            continuation.onTermination = { _ in
+                activeProcesses.withLock { _ = $0.removeValue(forKey: key) }
+                if nettop.isRunning { nettop.terminate() }
+            }
+
+            Thread.detachNewThread {
+                defer {
+                    Darwin.close(masterFD)
+                    activeProcesses.withLock { _ = $0.removeValue(forKey: key) }
+                    stopAndReap(nettop)
+                    continuation.finish()
+                }
+                var nameCache: [String: String] = [:]
+                read(from: masterFD) { processes, seconds in
+                    // Keep cache bounded if the popover stays open for a long time.
+                    if nameCache.count > 512 { nameCache.removeAll(keepingCapacity: true) }
+                    let top = aggregate(processes, seconds: seconds, limit: limit, cache: &nameCache)
+                    continuation.yield(top)
+                }
             }
         }
     }
 
-    /// Blocks until nettop exits. A sample arrives as one burst with nothing to mark
-    /// its end, so a short silence does.
-    private static func read(from descriptor: Int32, emit: (Sample) -> Void) {
-        var pending = Data()
+    private static func stopAndReap(_ process: Process) {
+        if process.isRunning {
+            process.terminate()
+            let deadline = ContinuousClock.now + .milliseconds(250)
+            while process.isRunning, ContinuousClock.now < deadline {
+                usleep(10_000)
+            }
+            if process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+            }
+        }
+        process.waitUntilExit()
+    }
+
+    /// Aggregates per-process deltas into sorted top apps, resolving bundle names via `cache`.
+    static func aggregate(_ processes: [ProcessBytes], seconds: Double, limit: Int,
+                          cache: inout [String: String]) -> [AppTraffic] {
+        var traffic: [String: AppTraffic] = [:]
+        for process in processes where process.down + process.up > 0 {
+            let key = "\(process.name).\(process.pid)"
+            let name = cache[key] ?? ProcessName.resolve(pid: process.pid, fallback: process.name)
+            cache[key] = name
+            traffic[name, default: AppTraffic(name: name, down: 0, up: 0)].down
+                += Double(process.down) / seconds
+            traffic[name]?.up += Double(process.up) / seconds
+        }
+        return Array(traffic.values
+            .sorted { ($0.total, $1.name) > ($1.total, $0.name) }
+            .prefix(limit))
+    }
+
+    /// Reads newline-framed output from `nettop` until it exits.
+    ///
+    /// Each sample begins with `,bytes_in,bytes_out,`. Complete lines are buffered and
+    /// flushed either when the next header arrives or after a brief silence on a clean
+    /// line boundary (so a momentary CPU stall never slices a line or spikes the rate).
+    private static func read(from descriptor: Int32, emit: ([ProcessBytes], Double) -> Void) {
+        var lineBytes: [UInt8] = []
+        var sampleLines: [String] = []
+        var sawHeader = false
         var previous: ContinuousClock.Instant?
         var chunk = [UInt8](repeating: 0, count: 16_384)
+
+        func flushSample() {
+            guard !sampleLines.isEmpty else { return }
+            let now = ContinuousClock.now
+            // The first sample holds totals since each process started, not a delta rate.
+            if let prev = previous {
+                let seconds = max(0.5, (now - prev) / .seconds(1))
+                emit(parse(lines: sampleLines), seconds)
+            }
+            previous = now
+            sampleLines.removeAll(keepingCapacity: true)
+        }
+
         while true {
+            let waitForSilence = !sampleLines.isEmpty && lineBytes.isEmpty
             var event = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&event, 1, pending.isEmpty ? -1 : 100)
+            let ready = poll(&event, 1, waitForSilence ? 150 : -1)
             if ready < 0 {
                 if errno == EINTR { continue }
                 return
             }
             if ready == 0 {
-                let now = ContinuousClock.now
-                // The first sample holds totals since each process started, not a rate.
-                if let previous {
-                    let seconds = max(0.1, (now - previous) / .seconds(1))
-                    emit(Sample(processes: parse(String(decoding: pending, as: UTF8.self)), seconds: seconds))
-                }
-                previous = now
-                pending.removeAll(keepingCapacity: true)
+                flushSample()
                 continue
             }
             let count = Darwin.read(descriptor, &chunk, chunk.count)
             guard count > 0 else { return }
-            pending.append(contentsOf: chunk[..<count])
+
+            for byte in chunk[..<count] {
+                if byte == 0x0A { // '\n'
+                    if lineBytes.last == 0x0D { lineBytes.removeLast() } // strip '\r'
+                    let line = String(decoding: lineBytes, as: UTF8.self)
+                    lineBytes.removeAll(keepingCapacity: true)
+                    if isHeaderLine(line) {
+                        if sawHeader { flushSample() }
+                        sawHeader = true
+                    } else if sawHeader, !line.isEmpty {
+                        sampleLines.append(line)
+                    }
+                } else {
+                    lineBytes.append(byte)
+                }
+            }
         }
+    }
+
+    static func isHeaderLine(_ line: String) -> Bool {
+        line.contains(",bytes_in,bytes_out")
     }
 
     /// Lines look like "Google Chrome H.812,5120,300,". The header has no numbers, so it drops out.
     static func parse(_ text: String) -> [ProcessBytes] {
-        text.split(whereSeparator: \.isNewline).compactMap { line in
+        parse(lines: text.split(whereSeparator: \.isNewline).map(String.init))
+    }
+
+    static func parse(lines: [String]) -> [ProcessBytes] {
+        lines.compactMap { line in
             let fields = line.split(separator: ",", omittingEmptySubsequences: false)
             guard fields.count >= 4,
                   let down = UInt64(fields[fields.count - 3]),

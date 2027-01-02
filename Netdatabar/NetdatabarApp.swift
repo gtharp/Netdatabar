@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var clickMonitor: Any?
+    private var labelTask: Task<Void, Never>?
     private var closedAt: TimeInterval = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.target = self
             button.action = #selector(togglePopover)
             button.sendAction(on: .leftMouseDown)
+            button.setAccessibilityTitle("Netdatabar")
         }
         statusItem = item
 
@@ -40,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         stats.start()
         updates.start()
-        observeLabel()
+        observeLabelAndTheme()
 
         #if DEBUG
         // `open Netdatabar.app --args -debugOpen main|insights|settings` for visual checks.
@@ -52,21 +54,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         #endif
     }
 
-    /// Redraws the label image only when its text or the theme changes.
-    private func observeLabel() {
+    /// Redraws the label image only when its text or the theme changes, and keeps
+    /// the popover's appearance in sync without accumulating per-open observers.
+    private func observeLabelAndTheme() {
         let stats = stats, settings = settings
-        Task { [weak self] in
+        labelTask = Task { [weak self] in
             for await (up, down, theme) in Observations({ (stats.upText, stats.downText, settings.theme) }) {
-                guard let item = self?.statusItem else { return }
+                guard let self, let item = self.statusItem else { return }
                 let length = MenuBarLabel.size(theme).width + 8
                 if item.length != length { item.length = length }
                 item.button?.image = MenuBarLabel.image(up: up, down: down, theme: theme)
+                self.applyPopoverAppearance(theme)
             }
         }
     }
 
+    /// Terminal is always dark, so AppKit's controls and the popover frame must be too.
+    private func applyPopoverAppearance(_ theme: Theme) {
+        popover.appearance = theme == .terminal ? NSAppearance(named: .darkAqua) : nil
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        stats.saveToday()
+        if popover.isShown { popover.close() }
+        NettopReader.terminateAll()
+        labelTask?.cancel()
+        labelTask = nil
+        stats.saveToday(force: true)
+        stats.stop()
+        updates.stop()
     }
 
     @objc private func togglePopover() {
@@ -80,27 +95,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showPopover(page: PopoverPage = .main) {
         guard let button = statusItem?.button else { return }
-        stats.refreshDetails()
+        if popover.isShown { popover.close() }
+        stats.setPopoverOpen(true)
         // Built on open and released on close, so nothing renders while hidden.
         let host = NSHostingController(rootView: PopoverView(stats: stats, updates: updates, page: page))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
-        followTheme()
+        applyPopoverAppearance(settings.theme)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         NSApp.activate()
         closeOnOutsideClick()
-    }
-
-    /// Terminal is always dark, so AppKit's controls and the popover frame must be too.
-    private func followTheme() {
-        withObservationTracking {
-            popover.appearance = settings.theme == .terminal ? NSAppearance(named: .darkAqua) : nil
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                if self?.popover.isShown == true { self?.followTheme() }
-            }
-        }
     }
 
     /// `.transient` alone can leave the popover open on an outside click after a settings
@@ -114,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         popover.contentViewController = nil
+        stats.setPopoverOpen(false)
         closedAt = ProcessInfo.processInfo.systemUptime
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil

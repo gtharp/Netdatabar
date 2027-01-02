@@ -19,16 +19,25 @@ final class NetworkMonitor {
         task = Task { [weak self] in
             for await path in NWPathMonitor() {
                 guard let self else { return }
-                // availableInterfaces is in preference order; skip loopback and
-                // `.other` (utun/ipsec VPN tunnels) to land on the physical link.
-                let physical = path.availableInterfaces.first {
+                // availableInterfaces is in preference order; prefer physical links
+                // (Wi-Fi, Ethernet, cellular) so VPN tunnels don't shadow the physical NIC,
+                // but fall back to any non-loopback interface when satisfied so ONLINE
+                // never disagrees with "No network".
+                let chosen = path.availableInterfaces.first {
                     [.wifi, .wiredEthernet, .cellular].contains($0.type)
-                }
-                self.primaryName = physical?.name
+                } ?? (path.status == .satisfied
+                    ? path.availableInterfaces.first { $0.type != .loopback }
+                    : nil)
+                self.primaryName = chosen?.name
                 self.isConnected = path.status == .satisfied
                 self.generation &+= 1
             }
         }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
     }
 
     // MARK: - Interface details (called on demand, not per tick)
@@ -48,7 +57,7 @@ final class NetworkMonitor {
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count),
                               nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            let ip = String(decoding: host.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self)
+            let ip = String(decoding: host.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
             if family == AF_INET { return ip }
             if v6 == nil, !ip.hasPrefix("fe80") { v6 = ip }
         }

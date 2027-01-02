@@ -5,7 +5,7 @@ import ServiceManagement
 /// User preferences, persisted in UserDefaults.
 @MainActor @Observable
 final class AppSettings {
-    static let intervals: [Double] = [0.5, 1, 2, 5]
+    static let intervals: [Double] = [0.5, 1, 2, 5, 10]
 
     var unit: RateUnit { didSet { defaults.set(unit.rawValue, forKey: "unit") } }
     var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
@@ -14,8 +14,11 @@ final class AppSettings {
     var interfaceName: String { didSet { defaults.set(interfaceName, forKey: "interface") } }
     /// Graph window in seconds: 60 or 300.
     var chartSpan: Int { didSet { defaults.set(chartSpan, forKey: "chartSpan") } }
-
     var checkForUpdates: Bool { didSet { defaults.set(checkForUpdates, forKey: "checkForUpdates") } }
+    /// Show the live Top Apps list (`nettop`) when the popover is open.
+    var showTopApps: Bool { didSet { defaults.set(showTopApps, forKey: "showTopApps") } }
+    /// Minimize CPU, wakeups, and menu bar redraws for ultra-light 24/7 operation.
+    var ultraLightMode: Bool { didSet { defaults.set(ultraLightMode, forKey: "ultraLightMode") } }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
 
@@ -27,6 +30,8 @@ final class AppSettings {
         interfaceName = defaults.string(forKey: "interface") ?? ""
         chartSpan = defaults.integer(forKey: "chartSpan") == 300 ? 300 : 60
         checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true
+        showTopApps = defaults.object(forKey: "showTopApps") as? Bool ?? true
+        ultraLightMode = defaults.object(forKey: "ultraLightMode") as? Bool ?? false
     }
 }
 
