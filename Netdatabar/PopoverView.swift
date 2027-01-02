@@ -31,8 +31,10 @@ struct PopoverView: View {
                 header
                 RateChart(stats: stats)
                 totals
-                Divider()
-                TopAppsView(unit: unit)
+                if stats.shouldShowTopApps {
+                    Divider()
+                    TopAppsView(unit: unit)
+                }
                 Divider()
                 interfaceInfo
                 Divider()
@@ -61,15 +63,19 @@ struct PopoverView: View {
     }
 
     private func rate(_ title: String, _ symbol: String, _ value: Double, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let formatted = Format.rate(value, unit: unit)
+        return VStack(alignment: .leading, spacing: 2) {
             Label(title, systemImage: symbol)
                 .font(.caption)
                 .foregroundStyle(color)
-            Text(Format.rate(value, unit: unit))
+            Text(formatted)
                 .font(.title3.weight(.semibold).monospacedDigit())
                 .contentTransition(.identity)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(formatted)
     }
 
     private var totals: some View {
@@ -77,7 +83,9 @@ struct PopoverView: View {
             GridRow {
                 Text("Totals").foregroundStyle(theme.secondary)
                 Image(systemName: "arrow.down").foregroundStyle(theme.down)
+                    .accessibilityLabel("Download")
                 Image(systemName: "arrow.up").foregroundStyle(theme.up)
+                    .accessibilityLabel("Upload")
             }
             .font(.caption)
             GridRow {
@@ -98,6 +106,7 @@ struct PopoverView: View {
         HStack {
             Image(systemName: stats.monitor.isConnected ? "network" : "network.slash")
                 .foregroundStyle(theme.secondary)
+                .accessibilityLabel(stats.monitor.isConnected ? "Connected" : "Offline")
             VStack(alignment: .leading, spacing: 1) {
                 if let name = stats.interfaceName {
                     Text([stats.interfaceTitle, name].compactMap(\.self).joined(separator: " · "))
@@ -109,6 +118,16 @@ struct PopoverView: View {
                 }
             }
             .font(.callout)
+            if stats.isUltraLightActive {
+                Spacer(minLength: 4)
+                Image(systemName: "leaf")
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+                    .help(stats.settings.ultraLightMode
+                          ? "Ultra-light mode"
+                          : "Ultra-light mode (macOS Low Power Mode)")
+                    .accessibilityLabel("Ultra-light mode active")
+            }
         }
     }
 
@@ -151,14 +170,18 @@ private struct RateChart: View {
 /// Download/upload over the last 60 s or 5 min.
 struct RatePlot: View {
     let stats: NetStats
+    var samples: [RateSample]?
 
     var body: some View {
+        let points = samples ?? stats.visibleHistory
         let span = TimeInterval(stats.settings.chartSpan)
-        let now = stats.history.last?.time ?? .now
+        let now = points.last?.time ?? .now
         let unit = stats.settings.unit
         let theme = stats.settings.theme
+        let peakDown = points.map(\.down).max() ?? 0
+        let peakUp = points.map(\.up).max() ?? 0
 
-        Chart(stats.visibleHistory) { sample in
+        Chart(points) { sample in
             AreaMark(x: .value("Time", sample.time), y: .value("Rate", sample.down),
                      series: .value("Direction", "Download"))
                 .foregroundStyle(theme.down.opacity(theme == .terminal ? 0.08 : 0.18))
@@ -184,6 +207,11 @@ struct RatePlot: View {
         }
         .frame(height: 110)
         .transaction { $0.animation = nil }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Network speed graph")
+        .accessibilityValue(
+            "Peak download \(Format.rate(peakDown, unit: unit)), peak upload \(Format.rate(peakUp, unit: unit))"
+        )
     }
 }
 

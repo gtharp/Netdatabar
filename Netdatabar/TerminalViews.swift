@@ -11,6 +11,8 @@ struct TerminalMonitorView: View {
 
     var body: some View {
         @Bindable var settings = stats.settings
+        let samples = stats.visibleHistory
+        let peak = samples.map(\.down).max() ?? 0
 
         VStack(alignment: .leading, spacing: 8) {
             TerminalHeader(title: "MONITOR", version: updates.currentVersion,
@@ -34,20 +36,22 @@ struct TerminalMonitorView: View {
                 Spacer(minLength: 8)
                 TerminalField("peak.rx", Format.rate(peak, unit: settings.unit))
             }
-            RatePlot(stats: stats)
+            RatePlot(stats: stats, samples: samples)
 
             counters
+            if stats.shouldShowTopApps {
+                TerminalRule()
+                TerminalTopApps(unit: settings.unit)
+            }
             TerminalRule()
-            TerminalTopApps(unit: settings.unit)
-            TerminalRule()
-            interface
+            interface(sampleCount: samples.count)
 
             if let version = updates.availableVersion {
                 Link("! update \(version) available: download", destination: UpdateChecker.downloadPage)
                     .foregroundStyle(Theme.amber)
             }
 
-            TerminalCommandLine {
+            TerminalCommandLine(staticCursor: stats.isUltraLightActive) {
                 Button("insights") { page = .insights }
                 Button("settings") { page = .settings }
                 Button("quit") { NSApp.terminate(nil) }
@@ -58,8 +62,9 @@ struct TerminalMonitorView: View {
     }
 
     private var command: String {
-        let interval = "\(stats.settings.interval.formatted(.number.locale(Locale(identifier: "en_US_POSIX"))))s"
-        return "netdatabar watch -i \(stats.interfaceName ?? "auto") -n \(interval)"
+        let interval = "\(stats.effectiveInterval.formatted(.number.locale(Locale(identifier: "en_US_POSIX"))))s"
+        let eco = stats.isUltraLightActive ? " --eco" : ""
+        return "netdatabar watch -i \(stats.interfaceName ?? "auto") -n \(interval)\(eco)"
     }
 
     /// Time since launch, as of the last sample: the period the session totals cover.
@@ -68,15 +73,12 @@ struct TerminalMonitorView: View {
         return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
 
-    private var peak: Double {
-        stats.visibleHistory.map(\.down).max() ?? 0
-    }
-
     private func rate(_ tag: String, _ name: String, _ value: Double, _ color: Color) -> some View {
-        TerminalFigure(tag: tag, value: Format.rate(value, unit: stats.settings.unit), color: color)
+        let formatted = Format.rate(value, unit: stats.settings.unit)
+        return TerminalFigure(tag: tag, value: formatted, color: color)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name)
-            .accessibilityValue(Format.rate(value, unit: stats.settings.unit))
+            .accessibilityValue(formatted)
     }
 
     private var counters: some View {
@@ -102,7 +104,7 @@ struct TerminalMonitorView: View {
         }
     }
 
-    private var interface: some View {
+    private func interface(sampleCount: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let name = stats.interfaceName {
                 let ip = stats.localIP
@@ -116,7 +118,7 @@ struct TerminalMonitorView: View {
                 }
                 Group {
                     Text(verbatim: "rx.bytes=\(stats.sessionDown) tx.bytes=\(stats.sessionUp)")
-                    Text(verbatim: "ifindex=\(if_nametoindex(name)) samples=\(stats.visibleHistory.count)")
+                    Text(verbatim: "ifindex=\(stats.activeIndex) samples=\(sampleCount)")
                 }
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.dimGreen)
@@ -231,7 +233,7 @@ struct TerminalInsightsView: View {
             .font(.system(size: 11))
             .foregroundStyle(Theme.dimGreen)
 
-            TerminalCommandLine {
+            TerminalCommandLine(staticCursor: stats.isUltraLightActive) {
                 Button("back", action: done).keyboardShortcut(.defaultAction)
             }
         }
@@ -270,7 +272,7 @@ private extension View {
     }
 }
 
-/// "NETDATABAR 1.3 / MONITOR          PID 1842 · ONLINE"
+/// "NETDATABAR 1.9 / MONITOR          PID 1842 · ONLINE"
 private struct TerminalHeader: View {
     let title: String
     let version: String
@@ -305,6 +307,7 @@ private struct TerminalPrompt: View {
 
 /// The closing prompt. Its "commands" are the popover's actions.
 private struct TerminalCommandLine<Commands: View>: View {
+    var staticCursor = false
     @ViewBuilder let commands: Commands
 
     var body: some View {
@@ -314,21 +317,28 @@ private struct TerminalCommandLine<Commands: View>: View {
                 Text("~ ").foregroundStyle(Theme.amber)
                 Text("% ").foregroundStyle(Theme.dimGreen)
                 HStack(spacing: 14) { commands }
-                TerminalCursor().padding(.leading, 10)
+                TerminalCursor(staticOnly: staticCursor).padding(.leading, 10)
             }
         }
     }
 }
 
 private struct TerminalCursor: View {
+    var staticOnly = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 0.6)) { context in
-            let on = Int((context.date.timeIntervalSinceReferenceDate / 0.6).rounded()).isMultiple(of: 2)
-            Rectangle()
-                .frame(width: 6, height: 12)
-                .opacity(on || reduceMotion ? 1 : 0)
+        Group {
+            if staticOnly || reduceMotion {
+                Rectangle().frame(width: 6, height: 12)
+            } else {
+                TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 0.6)) { context in
+                    let on = Int((context.date.timeIntervalSinceReferenceDate / 0.6).rounded()).isMultiple(of: 2)
+                    Rectangle()
+                        .frame(width: 6, height: 12)
+                        .opacity(on ? 1 : 0)
+                }
+            }
         }
         .accessibilityHidden(true)
     }
@@ -357,7 +367,7 @@ private struct TerminalFigure: View {
     let color: Color
 
     var body: some View {
-        let parts = value.split(separator: /\s/, maxSplits: 1)
+        let parts = value.split(maxSplits: 1, whereSeparator: \.isWhitespace)
         VStack(alignment: .leading, spacing: 0) {
             Text(tag)
                 .font(.system(size: 11))
@@ -401,7 +411,7 @@ private struct TerminalRule: View {
     }
 }
 
-/// Plain text that inverts under the pointer, like a terminal selection.
+/// Plain text that inverts under the pointer or keyboard focus, like a terminal selection.
 private struct TerminalButtonStyle: ButtonStyle {
     var color = Theme.green
 
@@ -413,12 +423,14 @@ private struct TerminalButtonStyle: ButtonStyle {
         let configuration: Configuration
         let color: Color
         @State private var hovering = false
+        @Environment(\.isFocused) private var isFocused
 
         var body: some View {
+            let highlighted = hovering || isFocused
             configuration.label
-                .foregroundStyle(hovering ? .black : color)
+                .foregroundStyle(highlighted ? .black : color)
                 .padding(.vertical, 2)
-                .background(hovering ? Theme.green : .clear)
+                .background(highlighted ? Theme.green : .clear)
                 .opacity(configuration.isPressed ? 0.6 : 1)
                 .contentShape(.rect)
                 .onHover { hovering = $0 }

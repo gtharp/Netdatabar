@@ -7,7 +7,7 @@ import UserNotifications
 @MainActor @Observable
 final class UpdateChecker: NSObject, UNUserNotificationCenterDelegate {
     nonisolated static let downloadPage = URL(string: "https://github.com/gtharp/Netdatabar/releases/latest")!
-    private static let feed = URL(string: "https://api.github.com/repos/gtharp/Netdatabar/releases/latest")!
+    nonisolated private static let feed = URL(string: "https://api.github.com/repos/gtharp/Netdatabar/releases/latest")!
     private static let week: TimeInterval = 7 * 86_400
 
     /// The newer version on offer, or nil when up to date.
@@ -33,7 +33,25 @@ final class UpdateChecker: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func start() {
-        UNUserNotificationCenter.current().delegate = self
+        if Bundle.main.bundleIdentifier != nil {
+            UNUserNotificationCenter.current().delegate = self
+        }
+        syncSchedule()
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    /// Starts or cancels the periodic wakeup loop to match `settings.checkForUpdates`.
+    /// Zero background wakeups when weekly update checks are turned off.
+    func syncSchedule() {
+        guard settings.checkForUpdates else {
+            stop()
+            return
+        }
+        guard task == nil else { return }
         task = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.checkIfDue()
@@ -52,7 +70,10 @@ final class UpdateChecker: NSObject, UNUserNotificationCenterDelegate {
             guard age < 0 || age >= Self.week else { return }
         }
         guard await check() else { return }
-        if let availableVersion { await notify(version: availableVersion) }
+        if let availableVersion, defaults.string(forKey: "lastNotifiedVersion") != availableVersion {
+            defaults.set(availableVersion, forKey: "lastNotifiedVersion")
+            await notify(version: availableVersion)
+        }
     }
 
     /// Checks right away, even when weekly checks are off. Settings shows the
@@ -70,7 +91,7 @@ final class UpdateChecker: NSObject, UNUserNotificationCenterDelegate {
     /// Returns false if GitHub couldn't be reached. The date isn't saved then,
     /// so the next wake tries again.
     private func check() async -> Bool {
-        guard let latest = await Self.fetchLatestVersion() else { return false }
+        guard let latest = await Self.fetchLatestVersion(userAgent: "Netdatabar/\(currentVersion)") else { return false }
         defaults.set(Date.now, forKey: "lastUpdateCheck")
         defaults.set(latest, forKey: "latestVersion")
         availableVersion = Self.isNewer(latest, than: currentVersion) ? latest : nil
@@ -79,20 +100,28 @@ final class UpdateChecker: NSObject, UNUserNotificationCenterDelegate {
 
     private struct Release: Decodable { let tag_name: String }
 
-    nonisolated private static func fetchLatestVersion() async -> String? {
-        var request = URLRequest(url: await feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+    nonisolated private static func fetchLatestVersion(userAgent: String) async -> String? {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+
+        var request = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let tag = try? JSONDecoder().decode(Release.self, from: data).tag_name else { return nil }
         return version(fromTag: tag)
     }
 
-    /// "v1.2" or "1.2" → "1.2"; nil for anything that isn't dotted numbers.
+    /// "v1.2" or "1.2" → "1.2"; nil for anything that isn't dotted non-negative integers.
     nonisolated static func version(fromTag tag: String) -> String? {
         let text = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         let parts = text.split(separator: ".", omittingEmptySubsequences: false)
-        return parts.allSatisfy { Int($0) != nil } ? text : nil
+        guard !parts.isEmpty,
+              parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else {
+            return nil
+        }
+        return text
     }
 
     /// Compares number by number, so 1.10 > 1.9 and 1.0.0 == 1.0.
@@ -111,6 +140,7 @@ final class UpdateChecker: NSObject, UNUserNotificationCenterDelegate {
     /// Permission is requested only once there is something to say. If it's
     /// declined, the link in the popover still shows.
     private func notify(version: String) async {
+        guard Bundle.main.bundleIdentifier != nil else { return }
         let granted = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
         guard granted == true else { return }
         let content = UNMutableNotificationContent()

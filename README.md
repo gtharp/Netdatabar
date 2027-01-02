@@ -53,6 +53,12 @@ xcodegen generate
 xcodebuild -project Netdatabar.xcodeproj -scheme Netdatabar -configuration Release -derivedDataPath build build
 ```
 
+Run the unit test suite:
+
+```bash
+xcodebuild -project Netdatabar.xcodeproj -scheme Netdatabar test
+```
+
 ```bash
 open build/Build/Products/Release/Netdatabar.app
 ```
@@ -90,7 +96,12 @@ Developer ID Application certificate and saved notary credentials (see the top o
 - **Theme:** *Standard* follows the system. *Terminal* lays the live view and Insights out like
   shell output: green (download) and amber (upload) on near-black, in a monospaced font.
   It also turns the menu bar label amber and green. See [The Terminal theme, line by line](#the-terminal-theme-line-by-line).
-- **Refresh:** 0.5, 1 (default), 2 or 5 seconds.
+- **Refresh:** 0.5, 1 (default), 2, 5 or 10 seconds.
+- **Ultra-light mode:** optional low-power mode for near-zero 24/7 overhead. Steps refresh to at least 5 seconds
+  with wider wakeup coalescing, keeps the menu bar quiet on idle chatter below 1 KB/s (zero AppKit redraws while idle),
+  pauses Top Apps, skips background chart recording while the popover is hidden, and stops the blinking Terminal cursor.
+  Also engages automatically while macOS Low Power Mode is on. Standard mode remains the default.
+- **Show top apps:** individually turn the live Top Apps section on or off.
 - **Interface:** *Auto* follows the primary physical interface (Wi-Fi, Ethernet, …) as reported by
   `NWPathMonitor`, and ignores loopback, VPN/tunnel (`utun`, `ipsec`, `wg`, …), AirDrop (`awdl`, `llw`)
   and bridge interfaces. You can still pick any interface explicitly, virtual ones included.
@@ -142,7 +153,7 @@ same width. On a light menu bar both colors switch to darker shades so they stay
 | `NETDATABAR 1.4 / MONITOR` | The app's version and the page you are on. |
 | `PID 1842` | Process ID: the number macOS gave the running app, as in Activity Monitor. It changes at each launch. |
 | `ONLINE` / `OFFLINE` | Whether macOS reports a usable network connection. |
-| `netdatabar watch -i en0 -n 1s` | `-i` is the interface being measured, `-n` how often it is measured (the **Refresh** setting). |
+| `netdatabar watch -i en0 -n 1s` | `-i` is the interface being measured, `-n` how often it is measured (the **Refresh** setting). Appends `--eco` when Ultra-light mode is active. |
 | `link=Wi-Fi` | The friendly name of that interface. |
 | `session=00:12:30` | Hours, minutes and seconds since Netdatabar was launched. |
 | `↓ RX` / `↑ TX`, large | Download and upload speed right now, averaged over the last refresh. |
@@ -211,11 +222,13 @@ light and dark menu bars; under Terminal it is colored, with darker shades for l
 
 ### Efficiency
 
-- One sampling timer with 10% tolerance, plus a wakeup every six hours to see if the weekly update check is due.
-- The label image is redrawn only when its text or the theme changes.
-- The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden.
-- `nettop`, which feeds the top apps list, starts with the live view and ends when you leave it or close the popover.
-- Ticking stops while the displays sleep, except for one sample at the top of each hour. Kernel counters keep running, so totals stay correct.
+- One sampling timer with wakeup tolerance (10% in Standard, 25% in Ultra-light), plus a 6-hour check loop only when weekly update checks are enabled.
+- Reuses a single `sysctl` buffer per tick (one syscall, zero heap allocations) and writes `UserDefaults` only when counters have changed.
+- The label image is redrawn only when its text or the theme changes, using pre-cached fonts, colors, and text attributes.
+- The popover's SwiftUI view is created on open and released on close, so the chart never renders while hidden, and interface metadata (`SystemConfiguration`) is queried only while open.
+- `nettop`, which feeds the top apps list, runs over a direct PTY only while the live view is open (and can be disabled independently or via Ultra-light mode), terminating and reaping cleanly on close or quit.
+- Ticking stops while the displays sleep (except one sample at the top of each hour) and while offline with the popover closed. Kernel counters keep running, so totals stay correct.
+- Optional **Ultra-light mode** (and automatic macOS Low Power Mode integration) drops idle menu bar redraws to zero.
 - Nearly all of the cost is AppKit compositing the status item; Netdatabar's own sampling code doesn't
   register in `sample`.
 

@@ -1,3 +1,4 @@
+import AppKit
 import ServiceManagement
 import SwiftUI
 
@@ -41,6 +42,10 @@ struct SettingsView: View {
                         Text("\(settings.interfaceName) (unavailable)").tag(settings.interfaceName)
                     }
                 }
+                checkbox("Ultra-light mode", isOn: $settings.ultraLightMode)
+                checkbox("Show top apps", isOn: $settings.showTopApps)
+                    .disabled(stats.isUltraLightActive)
+                    .opacity(stats.isUltraLightActive ? 0.5 : 1)
                 checkbox("Launch at login", isOn: Binding(
                     get: { loginStatus == .enabled || loginStatus == .requiresApproval },
                     set: setLaunchAtLogin
@@ -48,6 +53,13 @@ struct SettingsView: View {
                 checkbox("Weekly update check", isOn: $settings.checkForUpdates)
             }
             .formStyle(.columns)
+
+            if stats.isUltraLightActive {
+                Text(ultraLightNote)
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if loginStatus == .requiresApproval {
                 Button("Approve in System Settings…") { SMAppService.openSystemSettingsLoginItems() }
@@ -74,10 +86,27 @@ struct SettingsView: View {
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             }
         }
-        .onAppear(perform: loadInterfaces)
-        .onAppear { updates.clearManualCheck() }
-        .onChange(of: settings.interval) { stats.restartTimer() }
+        .onAppear {
+            loadInterfaces()
+            updates.clearManualCheck()
+            loginStatus = LaunchAtLogin.status
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginStatus = LaunchAtLogin.status
+        }
+        .onChange(of: settings.interval) { stats.scheduleSampling() }
         .onChange(of: settings.unit) { stats.updateLabel() }
+        .onChange(of: settings.interfaceName) { stats.interfaceSelectionChanged() }
+        .onChange(of: settings.ultraLightMode) { stats.efficiencyChanged() }
+        .onChange(of: settings.checkForUpdates) { updates.syncSchedule() }
+    }
+
+    private var ultraLightNote: String {
+        let interval = Int(stats.effectiveInterval)
+        if !settings.ultraLightMode && stats.isSystemLowPowerMode {
+            return "macOS Low Power Mode is on: sampling every \(interval) s, idle menu bar quiet, top apps paused."
+        }
+        return "Samples every \(interval) s with coalesced wakeups, quiet idle menu bar, no background chart or top apps."
     }
 
     /// Under Terminal, an empty box would take the green text color as its fill and look checked.
@@ -113,7 +142,7 @@ struct SettingsView: View {
         names = NetworkMonitor.displayNames()
         interfaces = CounterReader.allInterfaces()
             .filter(\.isUp)
-            .sorted { ($0.isVirtual ? 1 : 0, $0.name) < ($1.isVirtual ? 1 : 0, $1.name) }
+            .sorted { ($0.isLoopback ? 2 : $0.isVirtual ? 1 : 0, $0.name) < ($1.isLoopback ? 2 : $1.isVirtual ? 1 : 0, $1.name) }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {

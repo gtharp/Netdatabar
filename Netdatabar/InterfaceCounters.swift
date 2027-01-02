@@ -32,12 +32,18 @@ struct InterfaceInfo: Sendable, Hashable, Identifiable {
 /// Reads per-interface counters with `sysctl(NET_RT_IFLIST2)`, which returns
 /// `if_msghdr2` records carrying 64-bit `if_data64` counters. (`getifaddrs`
 /// only exposes 32-bit `if_data` counters, which wrap at 4 GB.)
-enum CounterReader {
+///
+/// Reuses an internal buffer so per-tick single-interface reads make a single
+/// `sysctl` call with zero heap allocations.
+struct CounterReader: Sendable {
+    private var buffer = ContiguousArray<UInt8>(repeating: 0, count: 4096)
+
     /// Counters for a single interface index. One small sysctl; called every tick.
-    static func counters(index: UInt32) -> ByteCounters? {
-        guard index != 0 else { return nil }
+    mutating func counters(index: UInt32) -> ByteCounters? {
+        guard index != 0, let mibIndex = Int32(exactly: index) else { return nil }
+        guard let size = fetch(mibIndex: mibIndex) else { return nil }
         var result: ByteCounters?
-        walk(index: index) { msg in
+        Self.parse(buffer, size: size) { msg in
             guard msg.ifm_index == index else { return true }
             result = ByteCounters(received: msg.ifm_data.ifi_ibytes, sent: msg.ifm_data.ifi_obytes)
             return false
@@ -47,11 +53,13 @@ enum CounterReader {
 
     /// Every interface the kernel knows about. Used for the settings picker only.
     static func allInterfaces() -> [InterfaceInfo] {
+        var reader = CounterReader()
+        guard let size = reader.fetch(mibIndex: 0) else { return [] }
         var list: [InterfaceInfo] = []
-        walk(index: 0) { msg in
+        parse(reader.buffer, size: size) { msg in
             var buf = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
             if if_indextoname(UInt32(msg.ifm_index), &buf) != nil {
-                let name = String(decoding: buf.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self)
+                let name = String(decoding: buf.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
                 list.append(InterfaceInfo(index: UInt32(msg.ifm_index), name: name, flags: msg.ifm_flags))
             }
             return true
@@ -59,24 +67,41 @@ enum CounterReader {
         return list
     }
 
-    /// Walks the routing-socket records, calling `body` for each RTM_IFINFO2
-    /// message until it returns false. `index` 0 means all interfaces.
-    private static func walk(index: UInt32, _ body: (if_msghdr2) -> Bool) {
-        var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, Int32(index)]
-        var size = 0
-        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return }
-        var buffer = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, UInt32(mib.count), &buffer, &size, nil, 0) == 0 else { return }
+    /// Fetches `NET_RT_IFLIST2` into `buffer`, growing and retrying if the kernel
+    /// table grows between calls (`ENOMEM`).
+    private mutating func fetch(mibIndex: Int32) -> Int? {
+        var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, mibIndex]
 
+        for attempt in 0..<3 {
+            var size = buffer.count
+            let status = buffer.withUnsafeMutableBytes { raw in
+                sysctl(&mib, UInt32(mib.count), raw.baseAddress, &size, nil, 0)
+            }
+            if status == 0 {
+                return size > 0 ? size : nil
+            }
+            guard errno == ENOMEM, attempt < 2 else { return nil }
+
+            var needed = 0
+            guard sysctl(&mib, UInt32(mib.count), nil, &needed, nil, 0) == 0, needed > 0 else { return nil }
+            let padded = needed + max(512, needed / 4)
+            buffer = ContiguousArray<UInt8>(repeating: 0, count: padded)
+        }
+        return nil
+    }
+
+    /// Walks routing-socket records in `buffer[..<size]`, calling `body` for each
+    /// `RTM_IFINFO2` message until it returns false.
+    private static func parse(_ buffer: ContiguousArray<UInt8>, size: Int, _ body: (if_msghdr2) -> Bool) {
         buffer.withUnsafeBytes { raw in
             var offset = 0
             let headerSize = MemoryLayout<if_msghdr>.size
+            let msg2Size = MemoryLayout<if_msghdr2>.size
             while offset + headerSize <= size {
                 let header = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr.self)
                 let length = Int(header.ifm_msglen)
                 guard length > 0 else { return }
-                if Int32(header.ifm_type) == RTM_IFINFO2,
-                   offset + MemoryLayout<if_msghdr2>.size <= size {
+                if Int32(header.ifm_type) == RTM_IFINFO2, offset + msg2Size <= size {
                     let msg = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
                     if !body(msg) { return }
                 }
